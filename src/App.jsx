@@ -212,7 +212,7 @@ export default function App() {
         plan: nextCfg.sub?.plan || 'Not Started',
         exp: nextCfg.sub?.exp || 0,
         seats_limit: nextCfg.sub?.seatsLimit || 50,
-        students_count: (nextStudents || []).length,
+        students_count: (nextStudents || []).filter((x) => x.st !== 'inactive').length,
         trial_used: !!nextCfg.sub?.trialUsed,
         is_locked: !!nextCfg.sub?.manualLock,
         updated_at: Date.now(),
@@ -259,6 +259,40 @@ export default function App() {
     if (me) {
       localStorage.setItem(`lm_${me.libId}_config`, JSON.stringify(next));
       syncToCloud(me, students, lib, next);
+    }
+  };
+
+  // Toggle Student Active / Inactive
+  const toggleStudentActive = (stu) => {
+    if (!stu) return;
+    const isCurrentlyInactive = stu.st === 'inactive';
+    if (!isCurrentlyInactive) {
+      if (!window.confirm(`Kya aap ${stu.n} ko Deactive (Inactive) karna chahte hain? Inki seat khali ho jayegi aur reminders band ho jayenge.`)) {
+        return;
+      }
+      const next = students.map((x) =>
+        x.id === stu.id
+          ? { ...x, st: 'inactive', prevSeat: x.seat || x.prevSeat || '', seat: '', deactivatedAt: Date.now() }
+          : x
+      );
+      putStudents(next);
+      setStatusMsg(`${stu.n} ko Deactive kar diya gaya hai ✓`);
+    } else {
+      let restoreSeat = stu.prevSeat || '';
+      if (restoreSeat && busy(stu.s, restoreSeat, stu.id)) {
+        restoreSeat = '';
+      }
+      const next = students.map((x) =>
+        x.id === stu.id
+          ? { ...x, st: 'ok', seat: restoreSeat, activatedAt: Date.now() }
+          : x
+      );
+      putStudents(next);
+      setStatusMsg(
+        restoreSeat
+          ? `${stu.n} wapas Active ho gaye hain (Seat ${restoreSeat}) ✓`
+          : `${stu.n} wapas Active ho gaye hain (Profile se seat assign karein) ✓`
+      );
     }
   };
 
@@ -330,11 +364,11 @@ export default function App() {
     setView('auth');
   };
 
-  // Seat occupancy helpers
+  // Seat occupancy helpers (inactive students do not occupy seats)
   const occ = (sh, seatNum) => {
     const match = (x) => String(x.seat) === String(seatNum) && (x.s === sh || /^Full/.test(x.s) || /^Full/.test(sh));
     return (
-      students.find(match) ||
+      students.find((x) => x.st !== 'inactive' && match(x)) ||
       (cfg.tr || []).filter((t) => t.end >= Date.now() && match(t)).map((t) => ({ ...t, k: 'tr' }))[0] ||
       (cfg.en || []).filter(match).map((t) => ({ ...t, k: 'en' }))[0] ||
       null
@@ -484,8 +518,9 @@ export default function App() {
       return;
     }
     const lim = cfg.sub?.seatsLimit || 50;
-    if (students.length >= lim) {
-      alert(`Your current plan allows up to ${lim} students/seats. Please upgrade in Account > Subscription.`);
+    const activeStudentsCount = students.filter((x) => x.st !== 'inactive').length;
+    if (activeStudentsCount >= lim) {
+      alert(`Your current plan allows up to ${lim} active students/seats. Please upgrade in Account > Subscription.`);
       return;
     }
     if (addForm.seat && busy(addForm.s, addForm.seat, 0)) {
@@ -781,7 +816,7 @@ export default function App() {
           x.fillText(String(r[1]).slice(0, 26), 205, 150 + i * 38);
         });
         const fg = x.createLinearGradient(0, 0, 600, 0);
-        if (s.st === 'temp') {
+        if (s.st === 'temp' || s.st === 'inactive') {
           fg.addColorStop(0, '#f59e0b');
           fg.addColorStop(1, '#ea580c');
         } else {
@@ -793,7 +828,15 @@ export default function App() {
         x.fillStyle = '#fff';
         x.textAlign = 'center';
         x.font = 'bold 18px sans-serif';
-        x.fillText(s.st === 'temp' ? 'PENDING OWNER VERIFICATION' : 'Valid till ' + new Date(s.exp).toLocaleDateString('en-IN'), 300, 362);
+        x.fillText(
+          s.st === 'inactive'
+            ? 'INACTIVE / DEACTIVATED'
+            : s.st === 'temp'
+            ? 'PENDING OWNER VERIFICATION'
+            : 'Valid till ' + new Date(s.exp).toLocaleDateString('en-IN'),
+          300,
+          362
+        );
         resolve(c.toDataURL('image/png'));
       };
 
@@ -893,30 +936,34 @@ export default function App() {
     }).catch(() => {});
   };
 
-  // Dashboard Metrics
+  // Dashboard Metrics (exclude inactive students from active counts & expected earnings)
   const now = new Date();
-  let actCount = 0, expCount = 0, unpSum = 0, colSum = 0, totSum = 0, pendCount = 0;
+  let actCount = 0, expCount = 0, unpSum = 0, colSum = 0, totSum = 0, pendCount = 0, inactCount = 0;
   students.forEach((s) => {
     const d = daysLeft(s.exp);
-    if (s.st === 'temp') {
+    if (s.st === 'inactive') {
+      inactCount++;
+    } else if (s.st === 'temp') {
       unpSum += s.fee;
       pendCount++;
+      totSum += s.fee;
     } else if (d < 0) {
       expCount++;
       unpSum += s.fee;
+      totSum += s.fee;
     } else {
       actCount++;
+      totSum += s.fee;
     }
-    totSum += s.fee;
     (s.paid || []).forEach((p) => {
       const pd = new Date(p.d);
       if (pd.getMonth() === now.getMonth() && pd.getFullYear() === now.getFullYear()) colSum += p.amt;
     });
   });
 
-  // 2-Day Pre & Post-Expiry Auto WA Candidates
+  // 2-Day Pre & Post-Expiry Auto WA Candidates (active students only)
   const autoRemCandidates = students
-    .filter((s) => s && s.st !== 'temp' && s.p && daysLeft(s.exp) <= 2)
+    .filter((s) => s && s.st !== 'temp' && s.st !== 'inactive' && s.p && daysLeft(s.exp) <= 2)
     .sort((a, b) => a.exp - b.exp);
 
   const sendAutoRemWa = (s) => {
@@ -941,6 +988,8 @@ export default function App() {
       const d = daysLeft(s.exp);
       const q = searchQ.toLowerCase();
       if (q && !(s.n + s.p + (s.a || '') + (s.sid || '')).toLowerCase().includes(q)) return false;
+      if (filterF === 'inact') return s.st === 'inactive';
+      if (s.st === 'inactive' && filterF !== 'all') return false;
       if (filterF === 'exp' && (d >= 0 || s.st === 'temp')) return false;
       if (filterF === 'act' && (d < 0 || s.st === 'temp')) return false;
       if (filterF === 'soon' && (d < 0 || d > 7 || s.st === 'temp')) return false;
@@ -1127,7 +1176,7 @@ export default function App() {
     );
   };
 
-  // Menu Item Helper (Exact left-colored border card from screenshot)
+  // Menu Item Helper
   const MenuItem = ({ title, desc, onClick, color = '#7c3aed', badge }) => (
     <div className="card" style={{ borderLeft: `5px solid ${color}`, cursor: 'pointer' }} onClick={onClick}>
       <b style={{ fontSize: 17, margin: 0 }}>
@@ -1304,7 +1353,7 @@ export default function App() {
             <div className="grid">
               <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setFilterF('all'); setView('list'); }}>
                 <span>Total Students ›</span>
-                <b>{students.length - pendCount}</b>
+                <b>{students.length - pendCount - inactCount}</b>
               </div>
               <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setFilterF('act'); setView('list'); }}>
                 <span>Active ›</span>
@@ -1314,26 +1363,32 @@ export default function App() {
                 <span>Expired ›</span>
                 <b style={{ color: 'var(--bad)' }}>{expCount}</b>
               </div>
-              <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setFilterF('unp'); setView('list'); }}>
-                <span>Unpaid Fees ›</span>
-                <b>{inr(unpSum)}</b>
+              <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setFilterF('inact'); setView('list'); }}>
+                <span>Inactive ›</span>
+                <b style={{ color: '#64748b' }}>{inactCount}</b>
               </div>
             </div>
 
             <div className="grid">
+              <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setFilterF('unp'); setView('list'); }}>
+                <span>Unpaid Fees ›</span>
+                <b>{inr(unpSum)}</b>
+              </div>
               <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setSubTab('trial'); setView('sub'); }}>
                 <span>On Trial ›</span>
                 <b style={{ color: '#2563eb' }}>{(cfg.tr || []).filter((t) => t.end >= Date.now()).length}</b>
               </div>
+            </div>
+
+            <div className="grid">
               <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setSubTab('enq'); setView('sub'); }}>
                 <span>Enquiry ›</span>
                 <b style={{ color: '#9333ea' }}>{(cfg.en || []).length}</b>
               </div>
-            </div>
-
-            <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setSubTab('req'); setView('sub'); }}>
-              <span>Admissions waiting for owner verification ›</span>
-              <b style={{ color: '#d97706' }}>{pendCount}</b>
+              <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setSubTab('req'); setView('sub'); }}>
+                <span>Pending Verify ›</span>
+                <b style={{ color: '#d97706' }}>{pendCount}</b>
+              </div>
             </div>
 
             <div className="card">
@@ -1349,7 +1404,7 @@ export default function App() {
                   <div
                     key={s.id}
                     className="card"
-                    style={{ cursor: 'pointer' }}
+                    style={{ cursor: 'pointer', opacity: s.st === 'inactive' ? 0.72 : 1 }}
                     onClick={() => {
                       if (s.st === 'temp') {
                         setSubTab('req');
@@ -1368,7 +1423,9 @@ export default function App() {
                           {s.sid || '-'} · {s.s} · Seat {s.seat || '-'}
                         </span>
                       </div>
-                      {s.st === 'temp' ? (
+                      {s.st === 'inactive' ? (
+                        <span className="tag" style={{ background: '#e2e8f0', color: '#475569' }}>Inactive</span>
+                      ) : s.st === 'temp' ? (
                         <span className="tag t-warn">Pending verification</span>
                       ) : d < 0 ? (
                         <span className="tag t-bad">Expired</span>
@@ -1399,9 +1456,10 @@ export default function App() {
             <input placeholder="Search name or phone.." value={searchQ} onChange={(e) => setSearchQ(e.target.value)} />
             <select value={filterF} onChange={(e) => setFilterF(e.target.value)}>
               <option value="all">All students</option>
+              <option value="act">Active</option>
+              <option value="inact">Inactive / Deactivated</option>
               <option value="exp">Expired</option>
               <option value="soon">Expiring soon (7 days)</option>
-              <option value="act">Active</option>
               <option value="temp">Pending verification</option>
               <option value="unp">Unpaid (expired + temporary)</option>
             </select>
@@ -1437,7 +1495,7 @@ export default function App() {
                 r.readAsText(f);
               }}
             />
-            {statusMsg && <p style={{ fontSize: 13, color: 'var(--mu)', margin: '0 0 6px' }}>{statusMsg}</p>}
+            {statusMsg && <p style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600, margin: '0 0 6px' }}>{statusMsg}</p>}
 
             <button style={{ background: '#0284c7', marginBottom: 10, fontSize: 13, padding: '8px 12px' }} onClick={restoreStudentsFromCloud}>
               ☁ Restore Students from Cloud DB
@@ -1445,11 +1503,12 @@ export default function App() {
 
             {filteredStudents.map((s) => {
               const d = daysLeft(s.exp);
+              const isInactive = s.st === 'inactive';
               const waMsg = encodeURIComponent(
                 `Hello ${s.n}, your library fee of ${inr(s.fee)} ${d < 0 ? 'is overdue' : 'is due on ' + new Date(s.exp).toLocaleDateString('en-IN')}. Please pay your fee. Thank you.`
               );
               return (
-                <div key={s.id} className="card">
+                <div key={s.id} className="card" style={{ opacity: isInactive ? 0.78 : 1, borderLeft: isInactive ? '4px solid #94a3b8' : undefined }}>
                   <div className="row" style={{ cursor: 'pointer' }} onClick={() => { setSpId(s.id); setView('sp'); }}>
                     <div>
                       {s.ph && <img className="av" src={s.ph} alt="" />}
@@ -1460,7 +1519,9 @@ export default function App() {
                       </span>
                     </div>
                     <div style={{ textAlign: 'right' }}>
-                      {s.st === 'temp' ? (
+                      {isInactive ? (
+                        <span className="tag" style={{ background: '#e2e8f0', color: '#475569' }}>Inactive</span>
+                      ) : s.st === 'temp' ? (
                         <span className="tag t-warn">Pending verification</span>
                       ) : d < 0 ? (
                         <span className="tag t-bad">Expired {-d} days late</span>
@@ -1476,13 +1537,19 @@ export default function App() {
 
                   <div className="acts">
                     <button onClick={() => { setSpId(s.id); setView('sp'); }}>Profile</button>
+                    <button
+                      style={{ background: isInactive ? '#16a34a' : '#64748b' }}
+                      onClick={() => toggleStudentActive(s)}
+                    >
+                      {isInactive ? 'Activate ✓' : 'Deactive'}
+                    </button>
                     {s.st === 'temp' ? (
                       role === 'mgr' ? (
                         <button onClick={() => { setPayId(s.id); setIcMode(false); setView('pay'); }}>View</button>
                       ) : (
                         <button className="g" onClick={() => { setSubTab('req'); setView('sub'); }}>Verify in Requests</button>
                       )
-                    ) : (
+                    ) : !isInactive ? (
                       <>
                         <button
                           className="g"
@@ -1499,7 +1566,7 @@ export default function App() {
                         </button>
                         <button onClick={() => { setPayId(s.id); setIcMode(false); setView('pay'); }}>Receipt</button>
                       </>
-                    )}
+                    ) : null}
                     <a className="btn" target="_blank" rel="noopener" href={`https://wa.me/${toWa91(s.p)}?text=${waMsg}`}>
                       WhatsApp
                     </a>
@@ -1523,7 +1590,8 @@ export default function App() {
 
                   {openDetails[s.id] && (
                     <div style={{ marginTop: 10, fontSize: 13, color: 'var(--mu)' }}>
-                      Address: {s.a || '-'}
+                      Status: {isInactive ? 'Inactive / Deactivated' : s.st === 'temp' ? 'Pending Verification' : 'Active'}
+                      <br />Address: {s.a || '-'}
                       <br />Parent: {s.par || '-'} {s.parp || ''}
                       <br />DOB: {s.dob || '-'}
                       <br />ID: {s.idt || '-'}
@@ -1614,7 +1682,7 @@ export default function App() {
           </div>
         )}
 
-        {/* 6. ACCOUNT & MORE HUB (EXACT SCREENSHOT UI) */}
+        {/* 6. ACCOUNT & MORE HUB */}
         {me && view === 'acc' && (
           <>
             {lib && (
@@ -1704,7 +1772,7 @@ export default function App() {
           </>
         )}
 
-        {/* 7. ALL SUB-VIEWS (Subscription, Shifts, Lockers, Packages, Managers, Expenses, Devices, Requests, Trials, Enquiry, Seat Map, Attendance, QR, E-Books, Support, Email Config) */}
+        {/* 7. ALL SUB-VIEWS */}
         {me && view === 'sub' && (
           <>
             <button style={{ background: '#a65a66', marginBottom: 10 }} onClick={() => setView('acc')}>
@@ -1722,7 +1790,7 @@ export default function App() {
                     <div key={x.n} className="row" style={{ alignItems: 'center', borderBottom: '1px dashed var(--bd)', padding: '8px 0' }}>
                       <span style={{ color: 'var(--tx)' }}>
                         {x.n}
-                        <br /><small>{students.filter((s) => s.s === x.n).length} students</small>
+                        <br /><small>{students.filter((s) => s.s === x.n && s.st !== 'inactive').length} students</small>
                       </span>
                       <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                         <input
@@ -1810,7 +1878,7 @@ export default function App() {
                   </select>
                   <label>Student</label>
                   <select id="lks">
-                    {students.filter((s) => !s.lk).map((s) => (
+                    {students.filter((s) => !s.lk && s.st !== 'inactive').map((s) => (
                       <option key={s.id} value={s.id}>{s.n} ({s.sid || '-'})</option>
                     ))}
                   </select>
@@ -2244,7 +2312,7 @@ export default function App() {
             {/* DAILY ATTENDANCE */}
             {subTab === 'att' && (() => {
               const rec = cfg.att?.[attDate] || {};
-              const actS = students.filter((s) => s.st !== 'temp');
+              const actS = students.filter((s) => s.st !== 'temp' && s.st !== 'inactive');
               return (
                 <>
                   <div className="card">
@@ -2406,16 +2474,17 @@ export default function App() {
           </>
         )}
 
-        {/* 8. FULL STUDENT PROFILE VIEW (EXACT SCREENSHOTS 5, 6, 7) */}
+        {/* 8. FULL STUDENT PROFILE VIEW */}
         {me && view === 'sp' && activeSpStudent && (() => {
           const s = activeSpStudent;
           const d = daysLeft(s.exp);
+          const isInactive = s.st === 'inactive';
           const temp = s.st === 'temp';
-          const late = !temp && d < 0;
-          const col = temp ? '#d97706' : late ? '#dc2626' : '#16a34a';
-          const lab = temp ? 'Pending' : late ? 'Expired' : 'Active';
+          const late = !temp && !isInactive && d < 0;
+          const col = isInactive ? '#64748b' : temp ? '#d97706' : late ? '#dc2626' : '#16a34a';
+          const lab = isInactive ? 'Inactive' : temp ? 'Pending' : late ? 'Expired' : 'Active';
           const penSum = (s.pens || []).reduce((a, p) => a + p.amt, 0);
-          const dueSum = temp ? 0 : d < 0 ? Math.ceil(-d / 30) * s.fee : 0;
+          const dueSum = temp || isInactive ? 0 : d < 0 ? Math.ceil(-d / 30) * s.fee : 0;
 
           return (
             <>
@@ -2429,14 +2498,62 @@ export default function App() {
                   {s.ph ? (
                     <img src={s.ph} alt="" style={{ width: 64, height: 64, borderRadius: '50%', objectFit: 'cover' }} />
                   ) : (
-                    <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#2563eb', color: '#fff', fontWeight: 700, fontSize: 22, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <div style={{ width: 64, height: 64, borderRadius: '50%', background: isInactive ? '#64748b' : '#2563eb', color: '#fff', fontWeight: 700, fontSize: 22, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       {s.n.charAt(0).toUpperCase()}
                     </div>
                   )}
                   <div style={{ flex: 1, fontSize: 21, fontWeight: 700 }}>{s.n}</div>
-                  <div style={{ border: `1.5px solid ${col}`, color: col, borderRadius: 99, padding: '6px 12px', fontWeight: 600, fontSize: 14 }}>
-                    ● {lab}
+                  <button
+                    onClick={() => toggleStudentActive(s)}
+                    style={{
+                      background: isInactive ? '#f1f5f9' : '#dcfce7',
+                      border: `1.5px solid ${col}`,
+                      color: col,
+                      borderRadius: 99,
+                      padding: '6px 12px',
+                      fontWeight: 700,
+                      fontSize: 13,
+                      cursor: 'pointer',
+                    }}
+                    title="Tap to toggle Active / Inactive"
+                  >
+                    ● {lab} ⇄
+                  </button>
+                </div>
+
+                {/* Active / Deactive Toggle Bar */}
+                <div
+                  style={{
+                    marginTop: 12,
+                    padding: '10px 12px',
+                    borderRadius: 12,
+                    background: isInactive ? '#f1f5f9' : '#f0fdf4',
+                    border: `1px solid ${isInactive ? '#cbd5e1' : '#bbf7d0'}`,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ fontSize: 13 }}>
+                    <b style={{ display: 'block', fontSize: 14, color: isInactive ? '#334155' : '#166534' }}>
+                      {isInactive ? 'Student is Inactive (Seat Released)' : 'Student is Active'}
+                    </b>
+                    <span style={{ color: 'var(--mu)' }}>
+                      {isInactive ? 'Wapas active karne ke liye toggle dabayein' : 'Deactive karne par seat khali ho jayegi'}
+                    </span>
                   </div>
+                  <button
+                    style={{
+                      background: isInactive ? '#16a34a' : '#dc2626',
+                      padding: '8px 14px',
+                      fontSize: 13,
+                      whiteSpace: 'nowrap',
+                    }}
+                    onClick={() => toggleStudentActive(s)}
+                  >
+                    {isInactive ? 'Activate Student' : 'Deactivate Student'}
+                  </button>
                 </div>
 
                 <div className="ir" style={{ justifyContent: 'space-between' }}>
@@ -2445,7 +2562,7 @@ export default function App() {
                     <div style={{ marginLeft: 26, color: 'var(--mu)', fontSize: 14 }}>{rup(s.fee)}/-</div>
                   </div>
                   <div style={{ border: '1.5px solid var(--bd)', borderRadius: 99, padding: '6px 14px', fontWeight: 600 }}>
-                    💺 {s.seat || '-'}
+                    💺 {s.seat || (isInactive && s.prevSeat ? `Was ${s.prevSeat}` : '-')}
                   </div>
                 </div>
 
@@ -2490,8 +2607,8 @@ export default function App() {
                   <span>Fee</span>
                   <span style={{ color: 'var(--tx)' }}>{rup(dueSum + penSum)}</span>
                 </div>
-                <div className="spb" style={{ background: late ? '#fde8e8' : '#e8f5e9', color: late ? '#7a1f1f' : '#166534' }}>
-                  {late ? `⚠ ${-d} days late.` : `✓ Active · ${d} days left.`}
+                <div className="spb" style={{ background: isInactive ? '#f1f5f9' : late ? '#fde8e8' : '#e8f5e9', color: isInactive ? '#475569' : late ? '#7a1f1f' : '#166534' }}>
+                  {isInactive ? '⏸ Student is currently Inactive / Deactivated.' : late ? `⚠ ${-d} days late.` : `✓ Active · ${d} days left.`}
                 </div>
                 <div className="acts" style={{ marginTop: 14 }}>
                   <button
@@ -2801,78 +2918,4 @@ export default function App() {
               <button onClick={loadSuperAdminList}>🔄 Refresh Live</button>
             </div>
             <div className="card">
-              <input placeholder="Search library name, owner or mobile..." value={saQ} onChange={(e) => setSaQ(e.target.value)} />
-              <select value={saFilter} onChange={(e) => setSaFilter(e.target.value)}>
-                <option value="all">All Libraries</option>
-                <option value="trial">On Free Trial</option>
-                <option value="exp">Expired / Locked</option>
-              </select>
-            </div>
-            {saList
-              .filter((x) => {
-                const dl = daysLeft(x.exp || 0);
-                const isExp = x.is_locked || dl < 0;
-                if (saQ && !((x.lib_name || '') + (x.owner_name || '') + (x.owner_mobile || '')).toLowerCase().includes(saQ.toLowerCase())) return false;
-                if (saFilter === 'trial') return !isExp && /Trial/i.test(x.plan || '');
-                if (saFilter === 'exp') return isExp;
-                return true;
-              })
-              .map((x) => {
-                const dl = daysLeft(x.exp || 0);
-                return (
-                  <div key={x.lib_id} className="card">
-                    <div className="row">
-                      <div>
-                        <b style={{ fontSize: 17, margin: 0 }}>{x.lib_name}</b>
-                        <span>
-                          Owner: {x.owner_name} · 📞 {x.owner_mobile}
-                          <br />Plan: <b>{x.plan}</b> · Students: {x.students_count || 0}/{x.seats_limit || 50}
-                        </span>
-                      </div>
-                      <span className={`tag ${x.is_locked || dl < 0 ? 't-bad' : 't-ok'}`}>
-                        {x.is_locked ? 'Locked' : dl < 0 ? `Expired ${-dl}d` : `Active · ${dl}d`}
-                      </span>
-                    </div>
-                    <div className="acts">
-                      <button className="g" onClick={() => updateSuperLib(x.lib_id, { plan: 'Monthly Plan', exp: Math.max(x.exp || 0, Date.now()) + 30 * D, seats_limit: 50, is_locked: false })}>
-                        +30d (₹199)
-                      </button>
-                      <button className="g" onClick={() => updateSuperLib(x.lib_id, { plan: '1 Year Plan (50 Seats)', exp: Math.max(x.exp || 0, Date.now()) + 365 * D, seats_limit: 50, is_locked: false })}>
-                        +1Yr 50s (₹2900)
-                      </button>
-                      <button className="g" onClick={() => updateSuperLib(x.lib_id, { plan: '1 Year Unlimited (100+ Seats)', exp: Math.max(x.exp || 0, Date.now()) + 365 * D, seats_limit: 999, is_locked: false })}>
-                        +1Yr 100+ (₹5900)
-                      </button>
-                      <button className="o" onClick={() => updateSuperLib(x.lib_id, { is_locked: !x.is_locked })}>
-                        {x.is_locked ? 'Unlock' : 'Lock'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-          </>
-        )}
-      </main>
-
-      {/* BOTTOM NAVIGATION BAR */}
-      {me && !['setup', 'auth', 'lock', 'super'].includes(view) && (
-        <nav>
-          {role !== 'mgr' && (
-            <button className={view === 'dash' ? 'on' : ''} onClick={() => setView('dash')}>
-              📊<br />Dashboard
-            </button>
-          )}
-          <button className={['list', 'sp', 'pay'].includes(view) ? 'on' : ''} onClick={() => setView('list')}>
-            👥<br />Students
-          </button>
-          <button className={view === 'add' ? 'on' : ''} onClick={() => setView('add')}>
-            ➕<br />Add
-          </button>
-          <button className={['acc', 'sub', 'wa', 'bk'].includes(view) ? 'on' : ''} onClick={() => setView('acc')}>
-            ⚙️<br />Account
-          </button>
-        </nav>
-      )}
-    </>
-  );
-}
+              <input placeholder="Search library
