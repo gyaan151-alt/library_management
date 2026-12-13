@@ -2918,4 +2918,78 @@ export default function App() {
               <button onClick={loadSuperAdminList}>🔄 Refresh Live</button>
             </div>
             <div className="card">
-              <input placeholder="Search library
+              <input placeholder="Search library name, owner or mobile..." value={saQ} onChange={(e) => setSaQ(e.target.value)} />
+              <select value={saFilter} onChange={(e) => setSaFilter(e.target.value)}>
+                <option value="all">All Libraries</option>
+                <option value="trial">On Free Trial</option>
+                <option value="exp">Expired / Locked</option>
+              </select>
+            </div>
+            {saList
+              .filter((x) => {
+                const dl = daysLeft(x.exp || 0);
+                const isExp = x.is_locked || dl < 0;
+                if (saQ && !((x.lib_name || '') + (x.owner_name || '') + (x.owner_mobile || '')).toLowerCase().includes(saQ.toLowerCase())) return false;
+                if (saFilter === 'trial') return !isExp && /Trial/i.test(x.plan || '');
+                if (saFilter === 'exp') return isExp;
+                return true;
+              })
+              .map((x) => {
+                const dl = daysLeft(x.exp || 0);
+                return (
+                  <div key={x.lib_id} className="card">
+                    <div className="row">
+                      <div>
+                        <b style={{ fontSize: 17, margin: 0 }}>{x.lib_name}</b>
+                        <span>
+                          Owner: {x.owner_name} · 📞 {x.owner_mobile}
+                          <br />Plan: <b>{x.plan}</b> · Students: {x.students_count || 0}/{x.seats_limit || 50}
+                        </span>
+                      </div>
+                      <span className={`tag ${x.is_locked || dl < 0 ? 't-bad' : 't-ok'}`}>
+                        {x.is_locked ? 'Locked' : dl < 0 ? `Expired ${-dl}d` : `Active · ${dl}d`}
+                      </span>
+                    </div>
+                    <div className="acts">
+                      <button className="g" onClick={() => updateSuperLib(x.lib_id, { plan: 'Monthly Plan', exp: Math.max(x.exp || 0, Date.now()) + 30 * D, seats_limit: 50, is_locked: false })}>
+                        +30d (₹199)
+                      </button>
+                      <button className="g" onClick={() => updateSuperLib(x.lib_id, { plan: '1 Year Plan (50 Seats)', exp: Math.max(x.exp || 0, Date.now()) + 365 * D, seats_limit: 50, is_locked: false })}>
+                        +1Yr 50s (₹2900)
+                      </button>
+                      <button className="g" onClick={() => updateSuperLib(x.lib_id, { plan: '1 Year Unlimited (100+ Seats)', exp: Math.max(x.exp || 0, Date.now()) + 365 * D, seats_limit: 999, is_locked: false })}>
+                        +1Yr 100+ (₹5900)
+                      </button>
+                      <button className="o" onClick={() => updateSuperLib(x.lib_id, { is_locked: !x.is_locked })}>
+                        {x.is_locked ? 'Unlock' : 'Lock'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+          </>
+        )}
+      </main>
+
+      {/* BOTTOM NAVIGATION BAR */}
+      {me && !['setup', 'auth', 'lock', 'super'].includes(view) && (
+        <nav>
+          {role !== 'mgr' && (
+            <button className={view === 'dash' ? 'on' : ''} onClick={() => setView('dash')}>
+              📊<br />Dashboard
+            </button>
+          )}
+          <button className={['list', 'sp', 'pay'].includes(view) ? 'on' : ''} onClick={() => setView('list')}>
+            👥<br />Students
+          </button>
+          <button className={view === 'add' ? 'on' : ''} onClick={() => setView('add')}>
+            ➕<br />Add
+          </button>
+          <button className={['acc', 'sub', 'wa', 'bk'].includes(view) ? 'on' : ''} onClick={() => setView('acc')}>
+            ⚙️<br />Account
+          </button>
+        </nav>
+      )}
+    </>
+  );
+}
