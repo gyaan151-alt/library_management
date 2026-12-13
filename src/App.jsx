@@ -1,1077 +1,2868 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { supabase, isSupabaseConfigured } from './supabaseClient';
-import AutoWhatsAppPanel from './components/AutoWhatsAppPanel.jsx';
-import EbooksAttendancePanel from './components/EbooksAttendancePanel.jsx';
-import {
-  DAY_MS,
-  toWa91,
-  extract10Digit,
-  daysRemaining,
-  formatINR,
-  isInAutoReminderWindow,
-  computeRenewalSchedule,
-  buildReceiptPayload
-} from './securityUtils';
+import React, { useState, useEffect, useRef } from 'react';
+import { jsPDF } from 'jspdf';
 
+const D = 86400000;
+const SB_URL = (import.meta.env.VITE_SUPABASE_URL || 'https://bcdagnpebhgjnzvullly.supabase.co').replace(/\/$/, '');
+const SB_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_gUzlbbQzDQyc1xEU3uZ7Ag_CyiFg0YS';
 const VENDOR_UPI = import.meta.env.VITE_VENDOR_UPI || 'srlibrary@ybl';
 const VENDOR_WHATSAPP = import.meta.env.VITE_VENDOR_WHATSAPP || '919244140220';
 const SUPPORT_EMAIL = import.meta.env.VITE_SUPPORT_EMAIL || 'gyaan151@gmail.com';
-const SUPPORT_MOBILE = import.meta.env.VITE_SUPPORT_MOBILE || '9244140220';
+const SUPPORT_MOB = import.meta.env.VITE_SUPPORT_MOBILE || '9244140220';
+const SUPER_ADMIN_MOB = import.meta.env.VITE_SUPER_ADMIN_MOBILE || '9244140220';
+
+const SAAS_PLANS = [
+  { id: 'm199', name: 'Monthly Plan', seats: 'Up to 50 seats', days: 30, price: 199, badge: 'Starter' },
+  { id: 'y2900', name: '1 Year Plan (Up to 50 Seats)', seats: 'Max 50 seats', days: 365, price: 2900, badge: 'Popular' },
+  { id: 'y5900', name: '1 Year Unlimited Plan (100+ Seats)', seats: 'More than 100 seats', days: 365, price: 5900, badge: 'Best Value' },
+];
 
 const DEFAULT_SHIFTS = [
   { n: 'Full-day 12 hours', f: 1200 },
   { n: 'Morning 6 hours', f: 700 },
   { n: 'Afternoon 6 hours', f: 700 },
-  { n: 'Evening 6 hours', f: 500 }
+  { n: 'Evening 6 hours', f: 500 },
 ];
 
-const SAAS_PLANS = [
-  { id: 'm199', name: 'Monthly Plan', seats: 'Up to 50 seats', days: 30, price: 199, badge: 'Starter' },
-  { id: 'y2900', name: '1 Year Plan (Up to 50 Seats)', seats: 'Max 50 seats', days: 365, price: 2900, badge: 'Popular' },
-  { id: 'y5900', name: '1 Year Unlimited Plan (100+ Seats)', seats: 'More than 100 seats', days: 365, price: 5900, badge: 'Best Value' }
-];
+const blankCfg = () => ({
+  sh: [...DEFAULT_SHIFTS],
+  lk: [],
+  ex: [],
+  seats: 30,
+  tr: [],
+  en: [],
+  mg: [],
+  pk: [],
+  att: {},
+  eb: [],
+  devs: [],
+  autoRem: { enabled: true, includeQr: true, lang: 'hinglish', note: '' },
+  emailAuto: { senderEmail: SUPPORT_EMAIL, autoOnConfirm: true },
+  sub: { plan: 'Not Started', exp: 0, seatsLimit: 50, trialUsed: false, manualLock: false },
+});
+
+const daysLeft = (exp) => Math.ceil((exp - Date.now()) / D);
+const inr = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
+const rup = (n) => '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fd = (t) => new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+const ordn = (n) => {
+  const r = n % 100;
+  return n + (r > 10 && r < 14 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
+};
+const dmy = (t) => {
+  const d = new Date(t);
+  return ordn(d.getDate()) + ' ' + d.toLocaleDateString('en-IN', { month: 'short' });
+};
+
+function toWa91(raw) {
+  const d = String(raw || '').replace(/\D/g, '');
+  if (d.length === 12 && d.startsWith('91')) return d;
+  if (d.length === 11 && d.startsWith('0')) return '91' + d.slice(1);
+  if (d.length >= 10) return '91' + d.slice(-10);
+  return d;
+}
+
+function clean10(raw) {
+  let d = String(raw || '').replace(/\D/g, '').replace(/^0+/, '');
+  if (d.startsWith('91') && d.length === 12) d = d.slice(2);
+  return d;
+}
+
+function mkPre(n) {
+  const w = String(n || '').replace(/[^A-Za-z0-9 ]/g, '').split(/\s+/).filter(Boolean);
+  const p = w.length > 1 ? w.map((x) => x[0]).join('') : w[0] || 'LIB';
+  return p.slice(0, 3).toUpperCase();
+}
+
+function makeActCode(mob, days) {
+  const raw = String(mob).slice(-10) + '-' + String(days) + '-SRLIB2026';
+  let h = 0;
+  for (let i = 0; i < raw.length; i++) {
+    h = (h << 5) - h + raw.charCodeAt(i);
+    h |= 0;
+  }
+  return 'SR-' + days + '-' + Math.abs(h).toString(36).toUpperCase().slice(0, 6);
+}
+
+function sbHeaders() {
+  return {
+    apikey: SB_KEY,
+    Authorization: 'Bearer ' + SB_KEY,
+    'Content-Type': 'application/json',
+    Prefer: 'return=representation,resolution=merge-duplicates',
+  };
+}
+
+function imgFit(file, max) {
+  return new Promise((res) => {
+    const r = new FileReader();
+    r.onload = () => {
+      const im = new Image();
+      im.onload = () => {
+        const sc = Math.min(1, max / Math.max(im.width, im.height));
+        const c = document.createElement('canvas');
+        c.width = im.width * sc;
+        c.height = im.height * sc;
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        res(c.toDataURL('image/jpeg', 0.65));
+      };
+      im.src = r.result;
+    };
+    r.readAsDataURL(file);
+  });
+}
+
+function getDevUid() {
+  let id = localStorage.getItem('lm_device_uid') || '';
+  if (!id) {
+    id = 'D' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    localStorage.setItem('lm_device_uid', id);
+  }
+  return id;
+}
+
+function getDevLabel() {
+  const ua = navigator.userAgent || '';
+  const os = /Android/i.test(ua) ? 'Android' : /iPhone|iPad|iPod/i.test(ua) ? 'iOS' : /Windows/i.test(ua) ? 'Windows PC' : /Mac/i.test(ua) ? 'Mac' : 'Device';
+  const br = /Edg/i.test(ua) ? 'Edge' : /Chrome/i.test(ua) ? 'Chrome' : /Firefox/i.test(ua) ? 'Firefox' : /Safari/i.test(ua) ? 'Safari' : 'Browser';
+  return os + ' · ' + br;
+}
 
 export default function App() {
-  const [session, setSession] = useState(null);
-  const [authMode, setAuthMode] = useState('login'); // 'login' | 'signup'
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [libNameInp, setLibNameInp] = useState('');
-  const [ownerNameInp, setOwnerNameInp] = useState('');
-  const [mobileInp, setMobileInp] = useState('');
-  const [addrInp, setAddrInp] = useState('');
-  const [authMsg, setAuthMsg] = useState('');
-
-  const [tab, setTab] = useState('dash'); // 'dash' | 'students' | 'add' | 'account' | 'receipt' | 'super'
-  const [library, setLibrary] = useState(null);
+  const [acc, setAcc] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('lm_accounts') || '{"libs":[],"users":[]}');
+    } catch {
+      return { libs: [], users: [] };
+    }
+  });
+  const [me, setMe] = useState(null);
+  const [lib, setLib] = useState(null);
   const [students, setStudents] = useState([]);
-  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
-  const [allLibraries, setAllLibraries] = useState([]);
-  const [statusBanner, setStatusBanner] = useState('');
+  const [cfg, setCfg] = useState(blankCfg());
 
-  // New Student Form state
-  const [sName, setSName] = useState('');
-  const [sPhone, setSPhone] = useState('');
-  const [sEmail, setSEmail] = useState('');
-  const [sAddr, setSAddr] = useState('');
-  const [sShift, setSShift] = useState(DEFAULT_SHIFTS[0].n);
-  const [sSeat, setSSeat] = useState('1');
-  const [sFee, setSFee] = useState(1200);
-  const [sJoinDate, setSJoinDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [view, setView] = useState('auth'); // dash | list | add | acc | sub | pay | setup | sp | wa | bk | lock | super
+  const [subTab, setSubTab] = useState(''); // subs | shift | lock | pk | mgr | exp | dev | req | trial | enq | seat | att | qr | eb | sup | emailcfg
+  const [statusMsg, setStatusMsg] = useState('');
+  const [mailStatus, setMailStatus] = useState('');
 
-  // Student Profile & Renewal state
-  const [selectedStudentId, setSelectedStudentId] = useState(null);
-  const [renDate, setRenDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [renMonths, setRenMonths] = useState(1);
-  const [renFee, setRenFee] = useState(1200);
-  const [renMode, setRenMode] = useState('Cash');
-  const [receiptStudent, setReceiptStudent] = useState(null);
+  // Auth states
+  const [isSignup, setIsSignup] = useState(false);
+  const [authForm, setAuthForm] = useState({ lmb: '', lpw: '', sn: '', so: '', sm: '', sa: '', sp: '' });
+  const [authErr, setAuthErr] = useState('');
 
-  // Password reset & Library Notification state
-  const [resetEmailInp, setResetEmailInp] = useState('');
-  const [noticeTitle, setNoticeTitle] = useState('');
-  const [noticeBody, setNoticeBody] = useState('');
+  // List & Profile states
+  const [searchQ, setSearchQ] = useState('');
+  const [filterF, setFilterF] = useState('all');
+  const [openDetails, setOpenDetails] = useState({});
+  const [pendDel, setPendDel] = useState(null);
+  const [spId, setSpId] = useState(null);
+  const [payId, setPayId] = useState(null);
+  const [rcPreviewUrl, setRcPreviewUrl] = useState('');
+  const [icPreviewUrl, setIcPreviewUrl] = useState('');
+  const [icMode, setIcMode] = useState(false);
 
-  // Direct WhatsApp & Auto Email config state
-  const [waDirectEnabled, setWaDirectEnabled] = useState(false);
-  const [waApiUrl, setWaApiUrl] = useState('');
-  const [waApiToken, setWaApiToken] = useState('');
-  const [resendApiKey, setResendApiKey] = useState('');
-  const [resendFromEmail, setResendFromEmail] = useState('Library Manager <onboarding@resend.dev>');
-  const [resendReplyTo, setResendReplyTo] = useState(SUPPORT_EMAIL);
-  const [autoEmailEnabled, setAutoEmailEnabled] = useState(true);
-  const [testMailTo, setTestMailTo] = useState('');
+  // Add student form
+  const [addForm, setAddForm] = useState({
+    n: '', p: '', em: '', a: '', s: 'Full-day 12 hours', seat: '', fee: 1200,
+    jd: new Date().toISOString().slice(0, 10), par: '', parp: '', dob: '', idt: 'Aadhaar',
+    ph: '', idf: '', idb: '',
+  });
+  const [addErr, setAddErr] = useState('');
 
-  const localStorageKey = useMemo(() => {
-    const uid = session?.user?.id || 'guest';
-    return `lm_secure_cache_${uid}`;
-  }, [session]);
+  // Subscription & Super Admin
+  const [selPlan, setSelPlan] = useState('y2900');
+  const [utrInp, setUtrInp] = useState('');
+  const [actCodeInp, setActCodeInp] = useState('');
+  const [saPin, setSaPin] = useState(() => localStorage.getItem('lm_sa_pin') || '924414');
+  const [saList, setSaList] = useState([]);
+  const [saFilter, setSaFilter] = useState('all');
+  const [saQ, setSaQ] = useState('');
 
-  function persistLocalCache(nextLib, nextStudents) {
+  // Sub-page forms
+  const [seatShiftIdx, setSeatShiftIdx] = useState(0);
+  const [selSeatNum, setSelSeatNum] = useState(null);
+  const [attDate, setAttDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [autoRemSent, setAutoRemSent] = useState(() => {
     try {
-      localStorage.setItem(localStorageKey, JSON.stringify({ library: nextLib, students: nextStudents }));
-    } catch (_) {}
-  }
-
-  async function syncToSupabase(nextLib, nextStudents) {
-    persistLocalCache(nextLib, nextStudents);
-    if (!supabase || !session?.user?.id || !nextLib) return;
-    const uid = session.user.id;
-    try {
-      await supabase.from('libraries').upsert({
-        id: nextLib.id,
-        owner_uid: uid,
-        name: nextLib.name,
-        owner_name: nextLib.owner_name || '',
-        mobile: nextLib.mobile,
-        address: nextLib.address,
-        upi: nextLib.upi || '',
-        policy: nextLib.policy || 'NO REFUND: Fees once paid are non-refundable.',
-        prefix: nextLib.prefix || 'LIB',
-        seq: nextLib.seq || 0,
-        wa_config: nextLib.wa_config || {},
-        email_config: nextLib.email_config || {},
-        subscription: nextLib.subscription || {},
-        updated_at: Date.now()
-      });
-      if (Array.isArray(nextStudents) && nextStudents.length) {
-        const rows = nextStudents.map((st) => ({
-          id: st.id,
-          library_id: nextLib.id,
-          owner_uid: uid,
-          sid: st.sid || '',
-          name: st.name,
-          phone_91: toWa91(st.phone_91),
-          email: st.email || '',
-          address: st.address || '',
-          shift: st.shift,
-          seat: st.seat || '',
-          fee: Number(st.fee || 0),
-          join_ts: Number(st.join_ts || Date.now()),
-          exp_ts: Number(st.exp_ts || Date.now() + 30 * DAY_MS),
-          status: st.status || 'ok',
-          paid: st.paid || [],
-          pens: st.pens || [],
-          meta: st.meta || {},
-          updated_at: Date.now()
-        }));
-        await supabase.from('students').upsert(rows);
-      }
-    } catch (err) {
-      setStatusBanner(`Cloud sync notice: ${err.message}`);
+      return JSON.parse(localStorage.getItem('lm_auto_rem_sent_v1') || '{}');
+    } catch {
+      return {};
     }
-  }
+  });
 
-  async function loadUserWorkspace(activeSession) {
-    const uid = activeSession.user.id;
-    let cached = null;
-    try {
-      cached = JSON.parse(localStorage.getItem(`lm_secure_cache_${uid}`) || 'null');
-    } catch (_) {}
+  const role = me?.role === 'owner' ? 'admin' : 'mgr';
+  const isTrialEligible = me && cfg?.sub && !cfg.sub.trialUsed && (!cfg.sub.exp || cfg.sub.plan === 'Not Started');
+  const isSubExpired = me && cfg?.sub && (cfg.sub.manualLock || Date.now() > cfg.sub.exp);
 
-    if (!supabase || !isSupabaseConfigured) {
-      const fallbackLib = cached?.library || {
-        id: `LIB_${uid.slice(0, 8)}`,
-        owner_uid: uid,
-        name: 'My Library',
-        owner_name: 'Owner',
-        mobile: '9244140220',
-        address: 'Indore, MP',
-        prefix: 'LIB',
-        seq: 0,
-        subscription: { plan: 'Free Trial (30 Days)', exp: Date.now() + 30 * DAY_MS, seatsLimit: 50, trialUsed: true, manualLock: false }
+  // Persist helpers
+  const saveAcc = (next) => {
+    setAcc(next);
+    localStorage.setItem('lm_accounts', JSON.stringify(next));
+  };
+
+  const syncToCloud = (u, nextStudents, nextLib, nextCfg) => {
+    if (!u || !SB_URL || !SB_KEY) return;
+    if (nextLib && nextCfg) {
+      const rec = {
+        lib_id: u.libId,
+        lib_name: nextLib.name || 'Unnamed Library',
+        owner_name: nextLib.owner || u.name || 'Owner',
+        owner_mobile: nextLib.mob || u.mobile || '',
+        city_addr: nextLib.addr || '',
+        plan: nextCfg.sub?.plan || 'Not Started',
+        exp: nextCfg.sub?.exp || 0,
+        seats_limit: nextCfg.sub?.seatsLimit || 50,
+        students_count: (nextStudents || []).length,
+        trial_used: !!nextCfg.sub?.trialUsed,
+        is_locked: !!nextCfg.sub?.manualLock,
+        updated_at: Date.now(),
       };
-      setLibrary(fallbackLib);
-      setStudents(cached?.students || []);
-      return;
+      fetch(`${SB_URL}/rest/v1/saas_libraries`, {
+        method: 'POST',
+        headers: sbHeaders(),
+        body: JSON.stringify(rec),
+      }).catch(() => {});
     }
-
-    const { data: adminRow } = await supabase.from('super_admins').select('user_uid').eq('user_uid', uid).maybeSingle();
-    const superFlag = Boolean(adminRow);
-    setIsSuperAdmin(superFlag);
-    if (superFlag) {
-      const { data: libsData } = await supabase.from('libraries').select('*').order('updated_at', { ascending: false });
-      setAllLibraries(libsData || []);
+    if (nextStudents && nextLib) {
+      fetch(`${SB_URL}/rest/v1/saas_students`, {
+        method: 'POST',
+        headers: sbHeaders(),
+        body: JSON.stringify({
+          lib_id: u.libId,
+          lib_name: nextLib.name || 'Unnamed Library',
+          students_json: JSON.stringify(nextStudents),
+          students_count: nextStudents.length,
+          updated_at: Date.now(),
+        }),
+      }).catch(() => {});
     }
+  };
 
-    const { data: libRow } = await supabase.from('libraries').select('*').eq('owner_uid', uid).maybeSingle();
-    if (libRow) {
-      setLibrary(libRow);
-      setWaDirectEnabled(Boolean(libRow.wa_config?.directEnabled));
-      setWaApiUrl(libRow.wa_config?.apiUrl || '');
-      setWaApiToken(libRow.wa_config?.apiToken || '');
-      setResendApiKey(libRow.email_config?.resendApiKey || '');
-      setResendFromEmail(libRow.email_config?.resendFromEmail || 'Library Manager <onboarding@resend.dev>');
-      setResendReplyTo(libRow.email_config?.resendReplyTo || SUPPORT_EMAIL);
-      setAutoEmailEnabled(libRow.email_config?.autoEmailEnabled !== false);
-
-      const { data: stRows } = await supabase.from('students').select('*').eq('library_id', libRow.id).order('id', { ascending: false });
-      const loadedStudents = stRows && stRows.length ? stRows : (cached?.students || []);
-      setStudents(loadedStudents);
-      persistLocalCache(libRow, loadedStudents);
-    } else if (cached?.library) {
-      setLibrary(cached.library);
-      setStudents(cached.students || []);
+  const putStudents = (next) => {
+    setStudents(next);
+    if (me) {
+      localStorage.setItem(`lm_${me.libId}_students`, JSON.stringify(next));
+      syncToCloud(me, next, lib, cfg);
     }
-  }
+  };
+
+  const putLib = (next) => {
+    setLib(next);
+    if (me) {
+      localStorage.setItem(`lm_${me.libId}_library`, JSON.stringify(next));
+      syncToCloud(me, students, next, cfg);
+    }
+  };
+
+  const putCfg = (next) => {
+    setCfg(next);
+    if (me) {
+      localStorage.setItem(`lm_${me.libId}_config`, JSON.stringify(next));
+      syncToCloud(me, students, lib, next);
+    }
+  };
+
+  // Start user session
+  const startSession = (u) => {
+    setMe(u);
+    localStorage.setItem('lm_session', u.id);
+    let loadedS = [];
+    let loadedL = null;
+    let loadedC = blankCfg();
+    try {
+      const rs = localStorage.getItem(`lm_${u.libId}_students`);
+      if (rs) loadedS = JSON.parse(rs);
+      const rl = localStorage.getItem(`lm_${u.libId}_library`);
+      if (rl) loadedL = JSON.parse(rl);
+      const rc = localStorage.getItem(`lm_${u.libId}_config`);
+      if (rc) loadedC = Object.assign(blankCfg(), JSON.parse(rc));
+    } catch {}
+
+    // Register device
+    const uid = getDevUid();
+    const label = getDevLabel();
+    const now = Date.now();
+    const devs = [...(loadedC.devs || [])];
+    const existing = devs.find((d) => d.uid === uid && d.userId === u.id);
+    if (existing) {
+      existing.lastAt = now;
+      existing.label = label;
+    } else {
+      devs.push({
+        sid: 'S' + now + Math.random().toString(36).slice(2, 5),
+        uid,
+        userId: u.id,
+        name: u.name || (u.role === 'owner' ? 'Owner' : 'Manager'),
+        mobile: u.mobile || '',
+        role: u.role || 'owner',
+        label,
+        loginAt: now,
+        lastAt: now,
+      });
+    }
+    loadedC.devs = devs;
+
+    setStudents(loadedS);
+    setLib(loadedL);
+    setCfg(loadedC);
+    localStorage.setItem(`lm_${u.libId}_config`, JSON.stringify(loadedC));
+    syncToCloud(u, loadedS, loadedL, loadedC);
+
+    const expired = loadedC.sub && (loadedC.sub.manualLock || now > loadedC.sub.exp);
+    if (expired) setView('lock');
+    else setView(u.role === 'owner' ? 'dash' : 'list');
+  };
 
   useEffect(() => {
-    if (!supabase || !isSupabaseConfigured) return;
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session || null);
-      if (data.session) loadUserWorkspace(data.session);
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession || null);
-      if (nextSession) loadUserWorkspace(nextSession);
-      else {
-        setLibrary(null);
-        setStudents([]);
-        setIsSuperAdmin(false);
-      }
-    });
-    return () => sub?.subscription?.unsubscribe?.();
+    const sid = localStorage.getItem('lm_session');
+    if (sid) {
+      const u = acc.users.find((x) => x.id === sid);
+      if (u) startSession(u);
+    }
   }, []);
 
-  async function handleAuthSubmit(e) {
-    e.preventDefault();
-    setAuthMsg('');
-    if (!supabase || !isSupabaseConfigured) {
-      setAuthMsg('Configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env first.');
-      return;
-    }
-    if (authMode === 'login') {
-      const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-      if (error) setAuthMsg(error.message);
-    } else {
-      if (!libNameInp.trim() || !addrInp.trim() || extract10Digit(mobileInp).length !== 10 || password.length < 6) {
-        setAuthMsg('Please enter Library Name, Address, 10-digit Mobile, and Password (min 6 chars).');
-        return;
-      }
-      const { data, error } = await supabase.auth.signUp({ email: email.trim(), password });
-      if (error) {
-        setAuthMsg(error.message);
-        return;
-      }
-      const newUid = data?.user?.id;
-      if (newUid) {
-        const pre = libNameInp.trim().replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase() || 'LIB';
-        const newLib = {
-          id: `LIB_${Date.now().toString(36)}`,
-          owner_uid: newUid,
-          name: libNameInp.trim(),
-          owner_name: ownerNameInp.trim() || 'Owner',
-          mobile: toWa91(mobileInp),
-          address: addrInp.trim(),
-          prefix: pre,
-          seq: 0,
-          subscription: {
-            plan: 'Free Trial (30 Days)',
-            exp: Date.now() + 30 * DAY_MS,
-            seatsLimit: 50,
-            trialUsed: true,
-            manualLock: false
-          }
-        };
-        await supabase.from('libraries').insert(newLib);
-      }
-      setAuthMsg('Account created! Check email if confirmation is enabled, then sign in.');
-    }
-  }
+  const logout = () => {
+    localStorage.removeItem('lm_session');
+    setMe(null);
+    setLib(null);
+    setStudents([]);
+    setCfg(blankCfg());
+    setView('auth');
+  };
 
-  async function handleSignOut() {
-    if (supabase) await supabase.auth.signOut();
-    setSession(null);
-    setTab('dash');
-  }
-
-  async function handlePasswordReset(targetEmailParam) {
-    const targetMail = String(targetEmailParam || resetEmailInp || email || '').trim();
-    if (!targetMail) {
-      setAuthMsg('कृपया Password Reset लिंक के लिए अपना Email ID दर्ज करें।');
-      setStatusBanner('कृपया Password Reset लिंक के लिए Email ID दर्ज करें।');
-      return;
-    }
-    if (supabase && isSupabaseConfigured) {
-      const { error } = await supabase.auth.resetPasswordForEmail(targetMail, {
-        redirectTo: window.location.origin
-      });
-      if (error) {
-        setAuthMsg(error.message);
-        setStatusBanner(error.message);
-        return;
-      }
-      // Also notify via Edge Function / Resend if deployed
-      try {
-        await supabase.functions.invoke('send-library-email', {
-          body: {
-            eventType: 'password_reset',
-            to: targetMail,
-            student_name: library?.owner_name || 'Library Owner',
-            library_name: library?.name || 'Library Manager',
-            from_email: SUPPORT_EMAIL,
-            reply_to: SUPPORT_EMAIL
-          }
-        });
-      } catch (_) {}
-      setAuthMsg(`Password reset link ${targetMail} पर भेज दिया गया है ✓`);
-      setStatusBanner(`Password reset link ${targetMail} पर भेज दिया गया है ✓`);
-    } else {
-      setAuthMsg('Supabase .env कॉन्फ़िगर करने के बाद Password Reset लिंक ईमेल पर भेजा जा सकेगा।');
-    }
-  }
-
-  async function handleSendExpiryAlerts() {
-    const expiringList = students.filter((st) => st.email && daysRemaining(st.exp_ts) <= 2);
-    if (!expiringList.length) {
-      setStatusBanner('अभी 2 दिन के भीतर समाप्त होने वाले या एक्सपायर्ड ईमेल वाले कोई छात्र नहीं हैं।');
-      return;
-    }
-    for (const st of expiringList) {
-      await sendLibraryEventEmail(st, library, 'membership_expiry');
-    }
-    setStatusBanner(`${expiringList.length} छात्र(ों) को Membership Expiry ईमेल भेज दिया गया है ✓`);
-  }
-
-  async function handleBroadcastNotice(e) {
-    e.preventDefault();
-    if (!noticeTitle.trim() || !noticeBody.trim()) return;
-    const withEmail = students.filter((st) => st.email);
-    if (!withEmail.length) {
-      setStatusBanner('किसी भी छात्र की प्रोफ़ाइल में Email ID दर्ज नहीं है।');
-      return;
-    }
-    for (const st of withEmail) {
-      await sendLibraryEventEmail(
-        st,
-        library,
-        'library_notification',
-        `${noticeTitle.trim()} — ${library?.name || 'Library'}`,
-        `नमस्ते ${st.name},
-
-${noticeBody.trim()}
-
-धन्यवाद,
-${library?.name || 'Library'}`
-      );
-    }
-    setNoticeTitle('');
-    setNoticeBody('');
-    setStatusBanner(`${withEmail.length} छात्र(ों) को सूचना ईमेल भेज दी गई है ✓`);
-  }
-
-  async function sendLibraryEventEmail(st, libObj, eventType = 'fee_payment', customSubject = '', customMessage = '') {
-    if (!st?.email) return;
-    const ec = libObj?.email_config || {};
-    if (ec.autoEmailEnabled === false && eventType !== 'test_email') return;
-
-    const senderFrom = ec.resendFromEmail || resendFromEmail || 'Library Manager <onboarding@resend.dev>';
-    const replyToMail = ec.resendReplyTo || resendReplyTo || SUPPORT_EMAIL;
-    const apiKeyVal = (ec.resendApiKey || resendApiKey || '').trim();
-
-    const basePayload = buildReceiptPayload(st, libObj, replyToMail);
-    const payload = {
-      ...basePayload,
-      eventType,
-      from_email: senderFrom,
-      reply_to: replyToMail,
-      resend_api_key: apiKeyVal,
-      subject: customSubject || basePayload.subject,
-      message: customMessage || basePayload.message
-    };
-
-    if (supabase && isSupabaseConfigured) {
-      try {
-        const { data, error } = await supabase.functions.invoke('send-library-email', {
-          body: payload
-        });
-        if (!error && data?.ok) {
-          setStatusBanner(`Resend auto-email (${eventType}) sent to ${st.email} ✓`);
-          return;
-        }
-        if (error || data?.error) {
-          setStatusBanner(`Resend mail notice: ${data?.error || error?.message || 'Check Edge Function / API Key'}`);
-          return;
-        }
-      } catch (err) {
-        setStatusBanner(`Resend Edge Function error: ${err?.message || 'Network error'}`);
-        return;
-      }
-    } else {
-      setStatusBanner('Supabase .env not connected — configure VITE_SUPABASE_URL & deploy send-library-email Edge Function.');
-    }
-  }
-
-  async function handleSendTestResendEmail() {
-    const target = (testMailTo || session?.user?.email || SUPPORT_EMAIL).trim();
-    if (!target) return;
-    setStatusBanner(`Sending test Resend email to ${target}...`);
-    await sendLibraryEventEmail(
-      {
-        id: Date.now(),
-        sid: 'TEST-001',
-        name: library?.owner_name || 'Library Admin',
-        phone_91: toWa91(library?.mobile || SUPPORT_MOBILE),
-        email: target,
-        shift: 'Full-day 12 hours',
-        seat: '1',
-        fee: 1200,
-        exp_ts: Date.now() + 30 * DAY_MS,
-        paid: [{ d: Date.now(), amt: 1200, mode: 'UPI' }]
-      },
-      library,
-      'test_email',
-      `Test Email — ${library?.name || 'Library Manager'} (Resend Connected)`,
-      `Hello! Your Resend email system is connected and working properly.
-Reply-To: ${resendReplyTo || SUPPORT_EMAIL}
-Library: ${library?.name || 'Library Manager'}`
+  // Seat occupancy helpers
+  const occ = (sh, seatNum) => {
+    const match = (x) => String(x.seat) === String(seatNum) && (x.s === sh || /^Full/.test(x.s) || /^Full/.test(sh));
+    return (
+      students.find(match) ||
+      (cfg.tr || []).filter((t) => t.end >= Date.now() && match(t)).map((t) => ({ ...t, k: 'tr' }))[0] ||
+      (cfg.en || []).filter(match).map((t) => ({ ...t, k: 'en' }))[0] ||
+      null
     );
-  }
+  };
+  const busy = (sh, seatNum, skipId = 0) => {
+    const o = occ(sh, seatNum);
+    return !!o && o.id !== skipId;
+  };
 
-  function sendReceiptEmailBackground(st, libObj) {
-    return sendLibraryEventEmail(st, libObj, 'fee_payment');
-  }
+  // Auto-pick first free seat on Add view
+  useEffect(() => {
+    if (view === 'add') {
+      let first = '';
+      for (let i = 1; i <= (cfg.seats || 30); i++) {
+        if (!busy(addForm.s, i, 0)) {
+          first = String(i);
+          break;
+        }
+      }
+      setAddForm((prev) => ({ ...prev, seat: first }));
+    }
+  }, [view, addForm.s, cfg.seats, students]);
 
-  function dispatchWhatsApp(st, messageText) {
-    const waTarget = toWa91(st.phone_91);
-    const waCfg = library?.wa_config || {};
-    if (waCfg.directEnabled && waCfg.apiUrl && waCfg.apiToken) {
-      setStatusBanner(`Sending direct WhatsApp message to ${st.name} (${waTarget})...`);
-      fetch(waCfg.apiUrl.trim(), {
+  // Auth Handlers
+  const handleLogin = () => {
+    const m = clean10(authForm.lmb);
+    const u = acc.users.find((x) => x.mobile === m && x.pw === authForm.lpw);
+    if (!u) {
+      setAuthErr('Wrong mobile number or password.');
+      return;
+    }
+    setAuthErr('');
+    startSession(u);
+  };
+
+  const handleSignup = () => {
+    const m = clean10(authForm.sm);
+    if (!authForm.sn.trim() || !authForm.sa.trim() || m.length !== 10 || authForm.sp.length < 6) {
+      setAuthErr('Enter library name, address, a 10 digit mobile number and a password of at least 6 characters.');
+      return;
+    }
+    if (acc.users.some((u) => u.mobile === m)) {
+      setAuthErr('This mobile number is already registered. Sign in instead.');
+      return;
+    }
+    const lid = 'L' + Date.now().toString(36);
+    const u = {
+      id: 'U' + Date.now(),
+      libId: lid,
+      role: 'owner',
+      name: authForm.so.trim() || 'Owner',
+      mobile: m,
+      pw: authForm.sp,
+    };
+    const nextAcc = {
+      libs: [...acc.libs, { id: lid, name: authForm.sn.trim() }],
+      users: [...acc.users, u],
+    };
+    saveAcc(nextAcc);
+    const newLib = {
+      name: authForm.sn.trim(),
+      owner: authForm.so.trim(),
+      upi: '',
+      mob: m,
+      addr: authForm.sa.trim(),
+      pol: 'NO REFUND: Fees once paid are non-refundable.',
+      pre: mkPre(authForm.sn.trim()),
+      seq: 0,
+      logo: '',
+      qr: '',
+    };
+    localStorage.setItem(`lm_${lid}_library`, JSON.stringify(newLib));
+    setAuthErr('');
+    startSession(u);
+  };
+
+  // Automated Email via Supabase Edge Function (`send-library-email`) + Resend
+  const sendConfirmReceiptEmail = async (s, autoMode = false) => {
+    if (!s || !s.em) return;
+    if (autoMode && cfg.emailAuto?.autoOnConfirm === false) return;
+
+    const lp = s.paid?.length ? s.paid[s.paid.length - 1] : { d: Date.now(), amt: s.fee, mode: 'Cash' };
+    const rc = '#R' + String(lp.d).slice(-6);
+    const dt = new Date(lp.d).toLocaleDateString('en-IN');
+    const vt = new Date(s.exp).toLocaleDateString('en-IN');
+    const L = lib || { name: 'Library', addr: '', mob: '', pol: 'NO REFUND' };
+
+    setMailStatus(`Sending automatic receipt email to ${s.em}...`);
+    try {
+      const res = await fetch(`${SB_URL}/functions/v1/send-library-email`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${waCfg.apiToken.trim()}`
+          Authorization: `Bearer ${SB_KEY}`,
         },
         body: JSON.stringify({
-          to: waTarget,
-          message: messageText,
-          from: toWa91(library?.mobile || SUPPORT_MOBILE),
-          libraryName: library?.name || 'Library'
-        })
-      }).then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        setStatusBanner(`Direct WhatsApp message sent to ${st.name} ✓`);
-      }).catch(() => {
-        window.open(`https://wa.me/${waTarget}?text=${encodeURIComponent(messageText)}`, '_blank', 'noopener');
+          to: s.em,
+          studentName: s.n,
+          studentId: s.sid || '-',
+          receiptNo: rc,
+          date: dt,
+          shift: s.s,
+          seat: s.seat || '-',
+          feePaid: `${inr(lp.amt)} (${lp.mode || 'Cash'})`,
+          validTill: vt,
+          libraryName: L.name,
+          libraryAddress: L.addr || '',
+          libraryMobile: L.mob || '',
+          policy: L.pol || '',
+        }),
       });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      setMailStatus(`Receipt email sent automatically to ${s.em} ✓`);
+    } catch (err) {
+      setMailStatus(`Auto email failed (${err.message}). Check Supabase Edge Function & RESEND_API_KEY.`);
+    }
+  };
+
+  // Next ID generator
+  const nextStudentId = (curLib) => {
+    const target = curLib || lib;
+    if (!target) return '';
+    const nextSeq = (target.seq || 0) + 1;
+    const updated = { ...target, seq: nextSeq };
+    putLib(updated);
+    return (updated.pre || 'LIB') + '-' + String(nextSeq).padStart(4, '0');
+  };
+
+  // Save New Student
+  const handleSaveStudent = () => {
+    const n = addForm.n.trim();
+    const p10 = clean10(addForm.p);
+    const fee = Number(addForm.fee);
+    if (!n || p10.length !== 10 || !fee) {
+      setAddErr('Please enter valid Student Name, 10-digit WhatsApp number, and Monthly Fee.');
       return;
     }
-    window.open(`https://wa.me/${waTarget}?text=${encodeURIComponent(messageText)}`, '_blank', 'noopener');
-  }
-
-  async function handleSaveAdmission(e) {
-    e.preventDefault();
-    const tenDigit = extract10Digit(sPhone);
-    if (!sName.trim() || tenDigit.length !== 10 || !library) {
-      setStatusBanner('Please enter valid Student Name and 10-digit WhatsApp number.');
+    const lim = cfg.sub?.seatsLimit || 50;
+    if (students.length >= lim) {
+      alert(`Your current plan allows up to ${lim} students/seats. Please upgrade in Account > Subscription.`);
       return;
     }
-    const nextSeq = (library.seq || 0) + 1;
-    const sid = `${library.prefix || 'LIB'}-${String(nextSeq).padStart(4, '0')}`;
-    const joinTs = sJoinDate ? new Date(`${sJoinDate}T00:00:00`).getTime() : Date.now();
-    const expDate = new Date(joinTs);
-    expDate.setMonth(expDate.getMonth() + 1);
-
-    const newStudent = {
-      id: Date.now(),
-      library_id: library.id,
-      owner_uid: session?.user?.id || library.owner_uid,
+    if (addForm.seat && busy(addForm.s, addForm.seat, 0)) {
+      setAddErr('Selected seat is already occupied in this shift.');
+      return;
+    }
+    setAddErr('');
+    const nid = Date.now();
+    const stTs = addForm.jd ? new Date(addForm.jd).getTime() : nid;
+    const sid = nextStudentId();
+    const newStu = {
+      join: stTs,
+      id: nid,
       sid,
-      name: sName.trim(),
-      phone_91: `91${tenDigit}`, // Stored directly with 91 prefix; no phone contact save needed
-      email: sEmail.trim(),
-      address: sAddr.trim(),
-      shift: sShift,
-      seat: sSeat.trim(),
-      fee: Number(sFee) || 1200,
-      join_ts: joinTs,
-      exp_ts: expDate.getTime(),
-      status: 'ok',
-      paid: [{ d: Date.now(), amt: Number(sFee) || 1200, mode: 'Cash' }],
-      pens: [],
-      meta: {}
+      st: 'temp',
+      by: role === 'mgr' ? me.name : 'Owner',
+      at: nid,
+      n,
+      p: '91' + p10,
+      em: addForm.em.trim(),
+      a: addForm.a.trim(),
+      s: addForm.s,
+      seat: addForm.seat,
+      fee,
+      exp: stTs + 30 * D,
+      paid: [],
+      par: addForm.par.trim(),
+      parp: addForm.parp ? toWa91(addForm.parp) : '',
+      dob: addForm.dob,
+      idt: addForm.idt,
+      ph: addForm.ph,
+      idf: addForm.idf,
+      idb: addForm.idb,
     };
+    putStudents([...students, newStu]);
+    setAddForm({
+      n: '', p: '', em: '', a: '', s: cfg.sh[0]?.n || 'Full-day 12 hours', seat: '',
+      fee: cfg.sh[0]?.f || 1200, jd: new Date().toISOString().slice(0, 10),
+      par: '', parp: '', dob: '', idt: 'Aadhaar', ph: '', idf: '', idb: '',
+    });
+    setPayId(nid);
+    setIcMode(false);
+    setView('pay');
+  };
 
-    const updatedLib = { ...library, seq: nextSeq };
-    const updatedStudents = [newStudent, ...students];
-    setLibrary(updatedLib);
-    setStudents(updatedStudents);
-    setSelectedStudentId(newStudent.id);
-    setRenFee(newStudent.fee);
-    setRenDate(new Date().toISOString().slice(0, 10));
-    setReceiptStudent(newStudent);
-    setTab('receipt');
-    sendLibraryEventEmail(newStudent, updatedLib, 'student_registration');
-    await syncToSupabase(updatedLib, updatedStudents);
-    setSName('');
-    setSPhone('');
-    setSEmail('');
-    setSAddr('');
-  }
+  // Receipt Canvas & PDF
+  const buildReceiptCanvas = (s) => {
+    return new Promise((resolve) => {
+      const L = lib || { name: 'Library', addr: '', mob: '', pol: '' };
+      const lp = s.paid?.length ? s.paid[s.paid.length - 1] : { d: Date.now(), amt: s.fee, mode: 'Cash' };
+      const W = 900, H = 1277, P = 56, R = W - P;
+      const F = 'Roboto,"Segoe UI",Arial,sans-serif';
+      const c = document.createElement('canvas');
+      c.width = W;
+      c.height = H;
+      const x = c.getContext('2d');
+      x.fillStyle = '#fff';
+      x.fillRect(0, 0, W, H);
 
-  async function handleConfirmExpiryReleaseSeat(studentId) {
-    const target = students.find((x) => x.id === studentId);
-    if (!target || !library) return;
-    const releasedStudent = {
-      ...target,
-      seat: '',
-      status: 'deactive'
-    };
-    const nextStudents = students.map((x) => (x.id === target.id ? releasedStudent : x));
-    setStudents(nextStudents);
-    await syncToSupabase(library, nextStudents);
-    setStatusBanner(`Seat released & expiry confirmed for ${target.name} ✓`);
-  }
-
-  async function handleToggleStudentActive(studentId) {
-    const target = students.find((x) => x.id === studentId);
-    if (!target || !library) return;
-    const isCurrentlyDeactivated = target.status === 'deactive';
-    const nextStatus = isCurrentlyDeactivated ? 'ok' : 'deactive';
-    const updatedStudent = {
-      ...target,
-      status: nextStatus
-    };
-    const nextStudents = students.map((x) => (x.id === target.id ? updatedStudent : x));
-    setStudents(nextStudents);
-    await syncToSupabase(library, nextStudents);
-    setStatusBanner(
-      nextStatus === 'deactive'
-        ? `${target.name} ko Deactive kar diya gaya hai (Auto WA / Reminders paused) ✓`
-        : `${target.name} ko dubara Active kar diya gaya hai ✓`
-    );
-  }
-
-  async function handleStudentRenewal(e) {
-    e.preventDefault();
-    const target = students.find((x) => x.id === selectedStudentId);
-    if (!target || !library) return;
-
-    const schedule = computeRenewalSchedule(target.exp_ts, renDate, renMonths, Date.now());
-    const finalFee = Number(renFee) > 0 ? Number(renFee) : Number(target.fee);
-
-    const renewedStudent = {
-      ...target,
-      fee: finalFee,
-      join_ts: schedule.joinTs,
-      exp_ts: schedule.expTs,
-      status: 'ok',
-      pens: [],
-      paid: [
-        ...(Array.isArray(target.paid) ? target.paid : []),
-        { d: Date.now(), amt: finalFee, mode: renMode, months: schedule.months }
-      ]
-    };
-
-    const nextStudents = students.map((x) => (x.id === target.id ? renewedStudent : x));
-    setStudents(nextStudents);
-    setReceiptStudent(renewedStudent);
-    setTab('receipt');
-    sendLibraryEventEmail(renewedStudent, library, 'fee_payment');
-    await syncToSupabase(library, nextStudents);
-    setStatusBanner(`Renewal updated for ${renewedStudent.name} & receipt generated ✓`);
-  }
-
-  async function handleSaveGatewaySettings(e) {
-    e.preventDefault();
-    if (!library) return;
-    const updatedLib = {
-      ...library,
-      wa_config: {
-        directEnabled: waDirectEnabled,
-        apiUrl: waApiUrl.trim(),
-        apiToken: waApiToken.trim()
-      },
-      email_config: {
-        autoEmailEnabled,
-        resendApiKey: resendApiKey.trim(),
-        resendFromEmail: resendFromEmail.trim() || 'Library Manager <onboarding@resend.dev>',
-        resendReplyTo: resendReplyTo.trim() || SUPPORT_EMAIL
-      }
-    };
-    setLibrary(updatedLib);
-    await syncToSupabase(updatedLib, students);
-    setStatusBanner('WhatsApp & Auto-Email settings saved securely ✓');
-  }
-
-  const metrics = useMemo(() => {
-    const now = Date.now();
-    let active = 0;
-    let expired = 0;
-    let dueAmount = 0;
-    let collected = 0;
-    const curMonth = new Date(now).getMonth();
-    const curYear = new Date(now).getFullYear();
-
-    students.forEach((st) => {
-      if (st.status === 'deactive') {
-        (st.paid || []).forEach((p) => {
-          const pd = new Date(p.d);
-          if (pd.getMonth() === curMonth && pd.getFullYear() === curYear) {
-            collected += Number(p.amt || 0);
-          }
+      const mw = (tx, sz, b) => {
+        x.font = (b ? '700 ' : '400 ') + sz + 'px ' + F;
+        return x.measureText(tx).width;
+      };
+      const t = (tx, px, py, sz, b, al, col) => {
+        x.font = (b ? '700 ' : '400 ') + sz + 'px ' + F;
+        x.fillStyle = col || '#111';
+        x.textAlign = al || 'left';
+        x.textBaseline = 'alphabetic';
+        x.fillText(tx, px, py);
+        return x.measureText(tx).width;
+      };
+      const u = (tx, px, py, sz, b, al, col) => {
+        const w = t(tx, px, py, sz, b, al, col);
+        const sx = al === 'right' ? px - w : al === 'center' ? px - w / 2 : px;
+        x.fillRect(sx, py + 7, w, 2);
+      };
+      const wr = (tx, m, sz, b) => {
+        x.font = (b ? '700 ' : '400 ') + sz + 'px ' + F;
+        const ws = String(tx || '').split(' ');
+        const ls = [];
+        let cur = '';
+        ws.forEach((w) => {
+          const n = cur ? cur + ' ' + w : w;
+          if (x.measureText(n).width > m && cur) {
+            ls.push(cur);
+            cur = w;
+          } else cur = n;
         });
-        return;
-      }
-      const rem = daysRemaining(st.exp_ts, now);
-      if (rem < 0) {
-        expired += 1;
-        dueAmount += Number(st.fee || 0);
-      } else {
-        active += 1;
-      }
-      (st.paid || []).forEach((p) => {
-        const pd = new Date(p.d);
-        if (pd.getMonth() === curMonth && pd.getFullYear() === curYear) {
-          collected += Number(p.amt || 0);
+        if (cur) ls.push(cur);
+        return ls;
+      };
+
+      const finishDraw = (lg) => {
+        x.save();
+        x.globalAlpha = 0.12;
+        x.translate(W / 2, 640);
+        x.rotate(-0.35);
+        x.strokeStyle = '#dc3c3c';
+        x.lineWidth = 10;
+        x.beginPath();
+        x.arc(0, 0, 300, 0, 7);
+        x.stroke();
+        x.lineWidth = 4;
+        x.beginPath();
+        x.arc(0, 0, 268, 0, 7);
+        x.stroke();
+        t('PAID', 0, 85, 230, 1, 'center', '#dc3c3c');
+        t('THANK YOU', 0, -150, 40, 1, 'center', '#dc3c3c');
+        t('THANK YOU', 0, 205, 40, 1, 'center', '#dc3c3c');
+        x.restore();
+
+        let tx0 = P, y = P + 34;
+        if (lg) {
+          x.save();
+          x.beginPath();
+          x.arc(P + 60, P + 60, 60, 0, 7);
+          x.clip();
+          const sc = Math.max(120 / lg.width, 120 / lg.height);
+          const w = lg.width * sc, h = lg.height * sc;
+          x.drawImage(lg, P + 60 - w / 2, P + 60 - h / 2, w, h);
+          x.restore();
+          tx0 = P + 150;
         }
+        wr(L.name, R - tx0, 44, 1).forEach((l, i) => {
+          if (i) y += 54;
+          t(l, tx0, y, 44, 1);
+        });
+        y -= 10;
+        wr(L.addr, R - tx0, 27, 0).forEach((l) => {
+          y += 38;
+          t(l, tx0, y, 27, 0, 'left', '#222');
+        });
+        if (L.mob) {
+          y += 38;
+          t('Ph: ' + L.mob, tx0, y, 27, 0, 'left', '#222');
+        }
+        y = Math.max(y, P + 130) + 34;
+        x.strokeStyle = '#bbb';
+        x.lineWidth = 2;
+        x.setLineDash([6, 6]);
+        x.beginPath();
+        x.moveTo(P, y);
+        x.lineTo(R, y);
+        x.stroke();
+        x.setLineDash([]);
+
+        const rc = '#R' + String(lp.d).slice(-6);
+        const dt = new Date(lp.d).toLocaleDateString('en-IN');
+        y += 64;
+        t('S.N. : ', P, y, 28, 0);
+        u(rc, P + mw('S.N. : ', 28), y, 28, 0);
+        const dw = mw(dt, 28);
+        t('Date : ', R - dw, y, 28, 0, 'right');
+        u(dt, R, y, 28, 0, 'right');
+        y += 72;
+        t('Name: ', P, y, 30, 0);
+        u(String(s.n), P + mw('Name: ', 30), y, 30, 0);
+        y += 62;
+        t('Payment method: ', P, y, 30, 0);
+        u(String(lp.mode || 'Cash'), P + mw('Payment method: ', 30), y, 30, 0);
+
+        const bt = y + 52, bh = 100, r = 22;
+        x.strokeStyle = '#ccc';
+        x.lineWidth = 2;
+        x.beginPath();
+        x.moveTo(P + r, bt);
+        x.lineTo(R - r, bt);
+        x.arcTo(R, bt, R, bt + r, r);
+        x.lineTo(R, bt + bh - r);
+        x.arcTo(R, bt + bh, R - r, bt + bh, r);
+        x.lineTo(P + r, bt + bh);
+        x.arcTo(P, bt + bh, P, bt + bh - r, r);
+        x.lineTo(P, bt + r);
+        x.arcTo(P, bt, P + r, bt, r);
+        x.stroke();
+        x.fillStyle = '#fff';
+        x.fillRect(P + 34, bt - 16, mw('Shifts', 28) + 20, 32);
+        t('Shifts', P + 44, bt + 10, 28, 0);
+        const sh = String(s.s) + (s.seat ? ' (' + s.seat + ')' : '');
+        u(sh.slice(0, 34), P + 22, bt + 70, 28, 0);
+        u(rup(s.fee) + '/m', R - 22, bt + 70, 28, 0, 'right');
+
+        y = bt + bh + 80;
+        const ps = lp.d;
+        const pe = new Date(lp.d).setMonth(new Date(lp.d).getMonth() + 1);
+        const w1 = t('Fee for ', P, y, 30, 0);
+        t(dmy(ps) + ' - ' + dmy(pe), P + w1, y, 30, 1);
+        t(rup(lp.amt), R, y, 30, 0, 'right');
+        y += 52;
+        t('Previous due', P, y, 30, 0);
+        t(rup(0), R, y, 30, 0, 'right');
+        y += 16;
+        x.fillStyle = '#bbb';
+        x.fillRect(P, y, W - 2 * P, 2);
+        y += 48;
+        t('Total fee', P, y, 30, 0);
+        t(rup(lp.amt), R, y, 30, 0, 'right');
+        y += 52;
+        t('Fee received', P, y, 30, 0);
+        t(rup(lp.amt), R, y, 30, 0, 'right');
+        y += 96;
+        u('RECEIPT FOR PAYMENT', W / 2, y, 40, 0, 'center');
+        y += 92;
+        t('Full fee amount received!', P, y, 22, 0, 'left', '#444');
+        t('Signature', R, y - 8, 28, 0, 'right');
+        let yy = y - 8;
+        wr(L.name, 380, 30, 1).forEach((l) => {
+          yy += 44;
+          t(l, R, yy, 30, 1, 'right');
+        });
+        const pl = wr(L.pol || '', W - 2 * P, 22, 1);
+        const py = H - 40 - (pl.length - 1) * 30;
+        pl.forEach((l, i) => t(l, W / 2, py + i * 30, 22, 1, 'center', '#a63d2f'));
+        resolve(c);
+      };
+
+      if (L.logo) {
+        const im = new Image();
+        im.onload = () => finishDraw(im);
+        im.onerror = () => finishDraw(null);
+        im.src = L.logo;
+      } else {
+        finishDraw(null);
+      }
+    });
+  };
+
+  // ID Card Canvas
+  const buildIdCardUrl = (s) => {
+    return new Promise((resolve) => {
+      const L = lib || { name: 'Library', addr: '' };
+      const c = document.createElement('canvas');
+      c.width = 600;
+      c.height = 380;
+      const x = c.getContext('2d');
+
+      const paint = (im, lgi) => {
+        const bg = x.createLinearGradient(0, 0, 600, 380);
+        bg.addColorStop(0, '#eef2ff');
+        bg.addColorStop(1, '#fdf2f8');
+        x.fillStyle = bg;
+        x.fillRect(0, 0, 600, 380);
+        const gr = x.createLinearGradient(0, 0, 600, 0);
+        gr.addColorStop(0, '#7c3aed');
+        gr.addColorStop(1, '#ec4899');
+        x.fillStyle = gr;
+        x.fillRect(0, 0, 600, 96);
+        if (lgi) {
+          x.fillStyle = '#fff';
+          x.beginPath();
+          x.arc(52, 48, 38, 0, 7);
+          x.fill();
+          const lr = Math.min(60 / lgi.width, 60 / lgi.height);
+          x.drawImage(lgi, 52 - (lgi.width * lr) / 2, 48 - (lgi.height * lr) / 2, lgi.width * lr, lgi.height * lr);
+        }
+        x.fillStyle = '#fff';
+        x.textAlign = 'center';
+        x.font = 'bold 24px sans-serif';
+        x.fillText(L.name.slice(0, 34), lgi ? 330 : 300, 44);
+        x.font = '14px sans-serif';
+        x.fillText((L.addr || '').slice(0, 70), lgi ? 330 : 300, 72);
+        x.fillStyle = '#7c3aed';
+        x.fillRect(26, 106, 158, 188);
+        x.fillStyle = '#c7d2fe';
+        x.fillRect(30, 110, 150, 180);
+        if (im) {
+          const r = Math.max(150 / im.width, 180 / im.height);
+          const w = im.width * r, h = im.height * r;
+          x.save();
+          x.beginPath();
+          x.rect(30, 110, 150, 180);
+          x.clip();
+          x.drawImage(im, 30 + (150 - w) / 2, 110 + (180 - h) / 2, w, h);
+          x.restore();
+        } else {
+          x.fillStyle = '#6366f1';
+          x.font = 'bold 70px sans-serif';
+          x.fillText(s.n.charAt(0).toUpperCase(), 105, 225);
+        }
+        x.textAlign = 'left';
+        [
+          ['Name', s.n],
+          ['Student ID', s.sid || '-'],
+          ['Shift', s.s],
+          ['Seat', s.seat || '-'],
+          ['Mobile', s.p],
+        ].forEach((r, i) => {
+          x.fillStyle = '#7c3aed';
+          x.font = '14px sans-serif';
+          x.fillText(r[0], 205, 128 + i * 38);
+          x.fillStyle = '#0f172a';
+          x.font = 'bold 20px sans-serif';
+          x.fillText(String(r[1]).slice(0, 26), 205, 150 + i * 38);
+        });
+        const fg = x.createLinearGradient(0, 0, 600, 0);
+        if (s.st === 'temp') {
+          fg.addColorStop(0, '#f59e0b');
+          fg.addColorStop(1, '#ea580c');
+        } else {
+          fg.addColorStop(0, '#06b6d4');
+          fg.addColorStop(1, '#7c3aed');
+        }
+        x.fillStyle = fg;
+        x.fillRect(0, 330, 600, 50);
+        x.fillStyle = '#fff';
+        x.textAlign = 'center';
+        x.font = 'bold 18px sans-serif';
+        x.fillText(s.st === 'temp' ? 'PENDING OWNER VERIFICATION' : 'Valid till ' + new Date(s.exp).toLocaleDateString('en-IN'), 300, 362);
+        resolve(c.toDataURL('image/png'));
+      };
+
+      const loadLogo = (im) => {
+        if (L.logo) {
+          const lgi = new Image();
+          lgi.onload = () => paint(im, lgi);
+          lgi.onerror = () => paint(im, null);
+          lgi.src = L.logo;
+        } else paint(im, null);
+      };
+
+      if (s.ph) {
+        const im = new Image();
+        im.onload = () => loadLogo(im);
+        im.onerror = () => loadLogo(null);
+        im.src = s.ph;
+      } else loadLogo(null);
+    });
+  };
+
+  useEffect(() => {
+    if (view === 'pay' && payId) {
+      const s = students.find((x) => x.id === payId);
+      if (!s) return;
+      if (icMode) {
+        buildIdCardUrl(s).then(setIcPreviewUrl);
+      } else if (s.st !== 'temp') {
+        buildReceiptCanvas(s).then((c) => setRcPreviewUrl(c.toDataURL('image/jpeg', 0.92)));
+      }
+    }
+  }, [view, payId, icMode, students, lib]);
+
+  const downloadOrSharePdf = async (s, share = false) => {
+    const c = await buildReceiptCanvas(s);
+    const pdf = new jsPDF({ unit: 'mm', format: 'a5' });
+    pdf.addImage(c.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, 148, 210);
+    const blob = pdf.output('blob');
+    const name = `Receipt-${s.sid || 'student'}.pdf`;
+    const file = new File([blob], name, { type: 'application/pdf' });
+    if (share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], text: `Receipt from ${lib?.name || 'the library'}` });
+        return;
+      } catch {}
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    if (share) {
+      window.open(`https://wa.me/${toWa91(s.p)}?text=${encodeURIComponent(`Hello ${s.n}, here is your fee receipt from ${lib?.name || 'the library'}.`)}`, '_blank');
+    }
+  };
+
+  // Cloud Restore
+  const restoreStudentsFromCloud = async () => {
+    if (!me) return;
+    setStatusMsg('Fetching student database from cloud...');
+    try {
+      const res = await fetch(`${SB_URL}/rest/v1/saas_students?lib_id=eq.${encodeURIComponent(me.libId)}&select=*`, {
+        headers: sbHeaders(),
       });
+      const rows = await res.json();
+      if (rows?.[0]?.students_json) {
+        const cloudS = JSON.parse(rows[0].students_json);
+        if (Array.isArray(cloudS) && cloudS.length) {
+          putStudents(cloudS);
+          setStatusMsg(`Restored ${cloudS.length} student(s) from Cloud Database ✓`);
+          return;
+        }
+      }
+      setStatusMsg('No student records found in Cloud Database yet.');
+    } catch {
+      setStatusMsg('Could not reach Cloud Database. Check internet.');
+    }
+  };
+
+  // Super Admin Loader
+  const loadSuperAdminList = async () => {
+    try {
+      const res = await fetch(`${SB_URL}/rest/v1/saas_libraries?select=*&order=updated_at.desc`, {
+        headers: sbHeaders(),
+      });
+      const rows = await res.json();
+      setSaList(rows || []);
+    } catch {}
+  };
+
+  const updateSuperLib = async (libId, patch) => {
+    const updated = saList.map((item) => (item.lib_id === libId ? { ...item, ...patch, updated_at: Date.now() } : item));
+    setSaList(updated);
+    await fetch(`${SB_URL}/rest/v1/saas_libraries?lib_id=eq.${encodeURIComponent(libId)}`, {
+      method: 'PATCH',
+      headers: sbHeaders(),
+      body: JSON.stringify({ ...patch, updated_at: Date.now() }),
+    }).catch(() => {});
+  };
+
+  // Dashboard Metrics
+  const now = new Date();
+  let actCount = 0, expCount = 0, unpSum = 0, colSum = 0, totSum = 0, pendCount = 0;
+  students.forEach((s) => {
+    const d = daysLeft(s.exp);
+    if (s.st === 'temp') {
+      unpSum += s.fee;
+      pendCount++;
+    } else if (d < 0) {
+      expCount++;
+      unpSum += s.fee;
+    } else {
+      actCount++;
+    }
+    totSum += s.fee;
+    (s.paid || []).forEach((p) => {
+      const pd = new Date(p.d);
+      if (pd.getMonth() === now.getMonth() && pd.getFullYear() === now.getFullYear()) colSum += p.amt;
+    });
+  });
+
+  // 2-Day Pre & Post-Expiry Auto WA Candidates
+  const autoRemCandidates = students
+    .filter((s) => s && s.st !== 'temp' && s.p && daysLeft(s.exp) <= 2)
+    .sort((a, b) => a.exp - b.exp);
+
+  const sendAutoRemWa = (s) => {
+    const d = daysLeft(s.exp);
+    const expStr = new Date(s.exp).toLocaleDateString('en-IN');
+    const msg =
+      d < 0
+        ? `Hello ${s.n}, aapki *${lib?.name || 'Library'}* (Seat ${s.seat || '-'}) ki membership *${-d} din pehle* (${expStr}) expire ho chuki hai. Kripya *${inr(s.fee)}* fee jama karke apna renewal kara lein.${lib?.upi ? `\nUPI ID: ${lib.upi}` : ''}`
+        : `Hello ${s.n}, aapki *${lib?.name || 'Library'}* (Seat ${s.seat || '-'}) ki membership ${d === 0 ? '*aaj*' : d === 1 ? '*kal*' : '*2 din baad*'} (${expStr}) expire hone wali hai. Samay par seat banaye rakhne ke liye *${inr(s.fee)}* fee jama karke renewal kara lein.${lib?.upi ? `\nUPI ID: ${lib.upi}` : ''}`;
+    const tag = `${s.id}_${new Date(s.exp).toISOString().slice(0, 10)}_${new Date().toISOString().slice(0, 10)}`;
+    const nextSent = { ...autoRemSent, [tag]: Date.now() };
+    setAutoRemSent(nextSent);
+    localStorage.setItem('lm_auto_rem_sent_v1', JSON.stringify(nextSent));
+    window.open(`https://wa.me/${toWa91(s.p)}?text=${encodeURIComponent(msg)}`, '_blank');
+  };
+
+  // Filtered Students List
+  const filteredStudents = students
+    .slice()
+    .sort((a, b) => a.exp - b.exp)
+    .filter((s) => {
+      const d = daysLeft(s.exp);
+      const q = searchQ.toLowerCase();
+      if (q && !(s.n + s.p + (s.a || '') + (s.sid || '')).toLowerCase().includes(q)) return false;
+      if (filterF === 'exp' && (d >= 0 || s.st === 'temp')) return false;
+      if (filterF === 'act' && (d < 0 || s.st === 'temp')) return false;
+      if (filterF === 'soon' && (d < 0 || d > 7 || s.st === 'temp')) return false;
+      if (filterF === 'temp' && s.st !== 'temp') return false;
+      if (filterF === 'unp' && !(s.st === 'temp' || d < 0)) return false;
+      return true;
     });
 
-    const autoWindowStudents = students.filter((st) => st.status !== 'deactive' && isInAutoReminderWindow(st.exp_ts, now));
-    return { active, expired, dueAmount, collected, autoWindowStudents };
-  }, [students]);
+  // Render Subscription Box (Reusable for Account > Subscription & Lock Screen)
+  const renderSubscriptionBox = (locked) => {
+    const sb = cfg.sub || { plan: 'Not Started', exp: 0, seatsLimit: 50, trialUsed: false };
+    const dl = daysLeft(sb.exp);
+    const pl = SAAS_PLANS.find((x) => x.id === selPlan) || SAAS_PLANS[1];
 
-  const selectedStudent = useMemo(
-    () => students.find((x) => x.id === selectedStudentId) || null,
-    [students, selectedStudentId]
+    return (
+      <>
+        {isTrialEligible && (
+          <div className="card" style={{ background: '#ecfdf5', border: '2px solid #10b981', color: '#065f46' }}>
+            <span className="tag t-ok">New Account Offer · ₹0</span>
+            <b style={{ fontSize: 20, marginTop: 8 }}>Start Your 30-Day Free Trial</b>
+            <span style={{ color: '#047857', display: 'block', margin: '6px 0 12px' }}>
+              Use all Library Manager features free for 30 days (up to 50 seats). No payment required right now!
+            </span>
+            <button
+              className="full g"
+              style={{ fontSize: 17, padding: 15 }}
+              onClick={() => {
+                const next = {
+                  ...cfg,
+                  sub: { plan: 'Free Trial (30 Days)', exp: Date.now() + 30 * D, seatsLimit: 50, trialUsed: true, manualLock: false },
+                };
+                putCfg(next);
+                setView(role === 'admin' ? 'dash' : 'list');
+              }}
+            >
+              🚀 Start 30-Day Free Trial Now
+            </button>
+          </div>
+        )}
+
+        {!isTrialEligible && locked && (
+          <div className="card" style={{ background: '#fee2e2', borderColor: '#fca5a5', color: '#991b1b' }}>
+            <span className="tag t-bad">Service Locked · Trial / Plan Expired</span>
+            <b style={{ fontSize: 20, marginTop: 8 }}>Subscription Expired</b>
+            <span style={{ color: '#7f1d1d' }}>
+              Your 30-day free trial or plan has ended. Choose a plan below and pay via UPI to unlock your library dashboard.
+            </span>
+          </div>
+        )}
+
+        {!isTrialEligible && !locked && (
+          <div className="card">
+            <span className="tag t-ok">Active</span>
+            <b style={{ fontSize: 20 }}>{sb.plan}</b>
+            <span>
+              Expiring in <b>{dl} day(s)</b> · Valid till {new Date(sb.exp).toLocaleDateString('en-IN')}
+            </span>
+          </div>
+        )}
+
+        <div className="card">
+          <b style={{ fontSize: 17 }}>Choose a Subscription Plan</b>
+          <span>Select your library seat capacity:</span>
+          <div style={{ marginTop: 10 }}>
+            {SAAS_PLANS.map((p) => {
+              const on = p.id === selPlan;
+              return (
+                <div
+                  key={p.id}
+                  onClick={() => setSelPlan(p.id)}
+                  style={{
+                    border: `2px solid ${on ? 'var(--pr)' : 'var(--bd)'}`,
+                    background: on ? 'rgba(37,99,235,.07)' : 'var(--card)',
+                    borderRadius: 14,
+                    padding: 12,
+                    marginBottom: 8,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div className="row">
+                    <div>
+                      <b style={{ fontSize: 16, margin: 0 }}>{p.name}</b>
+                      <span>
+                        {p.seats} · {p.days} days
+                      </span>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <span className={`tag ${on ? 't-ok' : 't-warn'}`}>{p.badge}</span>
+                      <b style={{ fontSize: 19, color: 'var(--pr)' }}>₹{p.price.toLocaleString('en-IN')}/-</b>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="card" style={{ textAlign: 'center' }}>
+          <b style={{ fontSize: 17 }}>
+            Pay ₹{pl.price.toLocaleString('en-IN')}/- to Activate ({pl.name})
+          </b>
+          <span style={{ display: 'block', marginBottom: 10 }}>Scan QR or pay to Software Vendor UPI ID</span>
+          <img
+            src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(
+              `upi://pay?pa=${VENDOR_UPI}&pn=SR%20Library%20Software&am=${pl.price}&cu=INR`
+            )}`}
+            alt="Vendor UPI QR"
+            style={{ maxWidth: 220, width: '100%', borderRadius: 14, border: '1px solid var(--bd)', margin: '0 auto 10px', display: 'block' }}
+          />
+          <div style={{ background: 'var(--bg)', padding: 10, borderRadius: 12, marginBottom: 10 }}>
+            <span style={{ fontSize: 12 }}>Software Vendor UPI ID</span>
+            <b style={{ fontSize: 17, margin: '2px 0' }}>{VENDOR_UPI}</b>
+            <button
+              style={{ padding: '6px 12px', fontSize: 13, marginTop: 4 }}
+              onClick={() => {
+                navigator.clipboard?.writeText(VENDOR_UPI);
+                setStatusMsg(`UPI ID copied: ${VENDOR_UPI} ✓`);
+              }}
+            >
+              Copy UPI ID
+            </button>
+          </div>
+          <a
+            className="btn g full"
+            style={{ marginBottom: 10 }}
+            href={`upi://pay?pa=${VENDOR_UPI}&pn=SR%20Library%20Software&am=${pl.price}&cu=INR&tn=${encodeURIComponent(pl.name)}`}
+          >
+            Pay ₹{pl.price} via UPI App
+          </a>
+          <label style={{ textAlign: 'left', display: 'block' }}>Enter 12-digit UTR / Payment Reference No *</label>
+          <input value={utrInp} onChange={(e) => setUtrInp(e.target.value)} placeholder="e.g. 434512987654" />
+          <button
+            className="full"
+            onClick={() => {
+              if (!utrInp.trim()) {
+                setStatusMsg('Please enter Transaction ID / UTR after payment.');
+                return;
+              }
+              const msg = `Hello, I have paid ₹${pl.price} for *Library Manager Software* (${pl.name}).\nLibrary: ${lib?.name || ''}\nOwner Mobile: ${lib?.mob || me?.mobile}\nUTR / Ref No: ${utrInp}\nPlease activate my subscription.`;
+              window.open(`https://wa.me/${VENDOR_WHATSAPP}?text=${encodeURIComponent(msg)}`, '_blank');
+              setStatusMsg('Activation request sent on WhatsApp ✓');
+            }}
+          >
+            Submit Payment &amp; Send on WhatsApp
+          </button>
+
+          <div style={{ borderTop: '1px dashed var(--bd)', margin: '14px 0 10px', paddingTop: 12, textAlign: 'left' }}>
+            <label>Already Paid? Enter Activation Key from Admin</label>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input
+                value={actCodeInp}
+                onChange={(e) => setActCodeInp(e.target.value.toUpperCase())}
+                placeholder="e.g. SR-365-XXXXXX"
+                style={{ margin: 0, flex: 1 }}
+              />
+              <button
+                className="g"
+                onClick={() => {
+                  const mob = lib?.mob || me?.mobile || '';
+                  let validDays = 0, planName = '', sLim = 50;
+                  if (actCodeInp === makeActCode(mob, 30)) { validDays = 30; planName = 'Monthly Plan'; }
+                  else if (actCodeInp === makeActCode(mob, 365)) { validDays = 365; planName = '1 Year Plan (Up to 50 Seats)'; }
+                  else if (actCodeInp === makeActCode(mob, 366)) { validDays = 365; planName = '1 Year Unlimited Plan (100+ Seats)'; sLim = 999; }
+                  if (!validDays) {
+                    setStatusMsg('Invalid Activation Key.');
+                    return;
+                  }
+                  const next = {
+                    ...cfg,
+                    sub: { plan: planName, exp: Math.max(cfg.sub?.exp || 0, Date.now()) + validDays * D, seatsLimit: sLim, trialUsed: true, manualLock: false },
+                  };
+                  putCfg(next);
+                  setStatusMsg('Subscription Activated ✓');
+                  setView(role === 'admin' ? 'dash' : 'list');
+                }}
+              >
+                Activate
+              </button>
+            </div>
+          </div>
+          {statusMsg && <p style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600 }}>{statusMsg}</p>}
+        </div>
+      </>
+    );
+  };
+
+  // Menu Item Helper (Exact left-colored border card from screenshot)
+  const MenuItem = ({ title, desc, onClick, color = '#7c3aed', badge }) => (
+    <div className="card" style={{ borderLeft: `5px solid ${color}`, cursor: 'pointer' }} onClick={onClick}>
+      <b style={{ fontSize: 17, margin: 0 }}>
+        {title} {badge}
+      </b>
+      <span>{desc}</span>
+    </div>
   );
 
-  if (!session && isSupabaseConfigured) {
-    return (
-      <div style={{ maxWidth: 440, margin: '40px auto', padding: 16, fontFamily: 'system-ui, sans-serif' }}>
-        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 16, padding: 20 }}>
-          <h2 style={{ marginTop: 0 }}>Library Manager SaaS (React + Supabase)</h2>
-          <p style={{ color: '#475569', fontSize: 14 }}>
-            {authMode === 'login' ? 'Sign in with your Supabase account to access your secured library.' : 'Create your new Library Owner account.'}
-          </p>
-          <form onSubmit={handleAuthSubmit}>
-            {authMode === 'signup' && (
-              <>
-                <label>Library Name *</label>
-                <input value={libNameInp} onChange={(e) => setLibNameInp(e.target.value)} required style={{ width: '100%', padding: 10, marginBottom: 10 }} />
-                <label>Owner Name</label>
-                <input value={ownerNameInp} onChange={(e) => setOwnerNameInp(e.target.value)} style={{ width: '100%', padding: 10, marginBottom: 10 }} />
-                <label>Mobile Number (10 digits) *</label>
-                <input value={mobileInp} onChange={(e) => setMobileInp(e.target.value)} required style={{ width: '100%', padding: 10, marginBottom: 10 }} />
-                <label>Library Address *</label>
-                <input value={addrInp} onChange={(e) => setAddrInp(e.target.value)} required style={{ width: '100%', padding: 10, marginBottom: 10 }} />
-              </>
-            )}
-            <label>Email *</label>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required style={{ width: '100%', padding: 10, marginBottom: 10 }} />
-            <label>Password *</label>
-            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required style={{ width: '100%', padding: 10, marginBottom: 12 }} />
-            <button type="submit" style={{ width: '100%', padding: 12, background: '#2563eb', color: '#fff', border: 0, borderRadius: 10, fontWeight: 600 }}>
-              {authMode === 'login' ? 'Sign In' : 'Create Account'}
-            </button>
-          </form>
-          {authMsg && <p style={{ color: '#dc2626', fontSize: 13 }}>{authMsg}</p>}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, flexWrap: 'wrap', gap: 8 }}>
-            <button
-              type="button"
-              onClick={() => setAuthMode(authMode === 'login' ? 'signup' : 'login')}
-              style={{ background: 'none', border: 0, color: '#2563eb', cursor: 'pointer', padding: 0 }}
-            >
-              {authMode === 'login' ? 'Create a new library account' : 'Already have an account? Sign in'}
-            </button>
-            {authMode === 'login' && (
-              <button
-                type="button"
-                onClick={() => handlePasswordReset(email)}
-                style={{ background: 'none', border: 0, color: '#dc2626', cursor: 'pointer', padding: 0, fontSize: 13 }}
-              >
-                Forgot Password? (Reset Link)
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const SectionHeading = ({ title, color }) => (
+    <p style={{ fontWeight: 700, color, margin: '16px 4px 6px', letterSpacing: 1 }}>● {title}</p>
+  );
+
+  // Selected Student for Profile
+  const activeSpStudent = students.find((x) => x.id === spId);
 
   return (
-    <div style={{ maxWidth: 680, margin: '0 auto', padding: '16px 14px 88px', fontFamily: 'system-ui, sans-serif' }}>
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-        <div>
-          <h2 style={{ margin: 0 }}>{library?.name || 'Library Manager'}</h2>
-          <small style={{ color: '#64748b' }}>Secured React + Supabase RLS · {library?.address || ''}</small>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          {isSuperAdmin && (
-            <button onClick={() => setTab('super')} style={{ padding: '8px 12px', background: '#111827', color: '#fff', border: 0, borderRadius: 8 }}>
-              Super Admin
-            </button>
+    <>
+      {/* TOP HEADER */}
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {lib?.logo ? (
+            <img src={lib.logo} alt="Logo" style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--bd)' }} />
+          ) : (
+            <span style={{ fontSize: 24 }}>📚</span>
           )}
-          <button onClick={handleSignOut} style={{ padding: '8px 12px', background: '#dc2626', color: '#fff', border: 0, borderRadius: 8 }}>
-            Sign Out
-          </button>
+          <div>
+            <span>{(lib ? lib.name : 'Library Manager') + (role === 'mgr' ? ' (Manager)' : '')}</span>
+            <small>{now.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</small>
+          </div>
         </div>
+        {me && (
+          <button onClick={logout} style={{ background: '#dc2626', padding: '8px 12px' }}>
+            Sign out
+          </button>
+        )}
       </header>
 
-      {statusBanner && (
-        <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e3a8a', padding: 10, borderRadius: 10, marginBottom: 12, fontSize: 13 }}>
-          {statusBanner}
-        </div>
-      )}
-
-      {tab === 'dash' && (
-        <div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
-            <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 14 }}>
-              <span>Total Students</span>
-              <b style={{ display: 'block', fontSize: 22 }}>{students.length}</b>
-            </div>
-            <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 14 }}>
-              <span>Active</span>
-              <b style={{ display: 'block', fontSize: 22, color: '#16a34a' }}>{metrics.active}</b>
-            </div>
-            <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 14 }}>
-              <span>Expired</span>
-              <b style={{ display: 'block', fontSize: 22, color: '#dc2626' }}>{metrics.expired}</b>
-            </div>
-            <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 14 }}>
-              <span>Collected This Month</span>
-              <b style={{ display: 'block', fontSize: 22, color: '#16a34a' }}>{formatINR(metrics.collected)}</b>
-            </div>
-          </div>
-
-          <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 14, marginBottom: 12 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-              <b>⚡ 2-Day Pre &amp; 2-Day Post-Expiry Auto WA ({metrics.autoWindowStudents.length})</b>
+      <main>
+        {/* 1. AUTH SCREEN */}
+        {(!me || view === 'auth') && (
+          <div className="card">
+            <b style={{ fontSize: 20 }}>{isSignup ? 'Create library account' : 'Sign in'}</b>
+            <span>Every library has its own account and its own separate data.</span>
+            {!isSignup ? (
+              <div style={{ marginTop: 10 }}>
+                <label>Mobile number</label>
+                <input type="tel" maxLength={10} value={authForm.lmb} onChange={(e) => setAuthForm({ ...authForm, lmb: e.target.value })} />
+                <label>Password / PIN</label>
+                <input type="password" value={authForm.lpw} onChange={(e) => setAuthForm({ ...authForm, lpw: e.target.value })} />
+                <button className="full" onClick={handleLogin}>Sign in</button>
+              </div>
+            ) : (
+              <div style={{ marginTop: 10 }}>
+                <label>Library name *</label>
+                <input value={authForm.sn} onChange={(e) => setAuthForm({ ...authForm, sn: e.target.value })} />
+                <label>Your name (owner)</label>
+                <input value={authForm.so} onChange={(e) => setAuthForm({ ...authForm, so: e.target.value })} />
+                <label>Mobile number * (you sign in with this)</label>
+                <input type="tel" maxLength={10} value={authForm.sm} onChange={(e) => setAuthForm({ ...authForm, sm: e.target.value })} />
+                <label>Library address *</label>
+                <input value={authForm.sa} onChange={(e) => setAuthForm({ ...authForm, sa: e.target.value })} />
+                <label>Password * (at least 6 characters)</label>
+                <input type="password" value={authForm.sp} onChange={(e) => setAuthForm({ ...authForm, sp: e.target.value })} />
+                <button className="full" onClick={handleSignup}>Create library account</button>
+              </div>
+            )}
+            {authErr && <p style={{ color: 'var(--bad)', fontWeight: 600 }}>{authErr}</p>}
+            <button style={{ background: 'none', color: 'var(--pr)', padding: '8px 0' }} onClick={() => { setIsSignup(!isSignup); setAuthErr(''); }}>
+              {isSignup ? 'I already have an account' : 'Create a new library account'}
+            </button>
+            <div style={{ borderTop: '1px dashed var(--bd)', marginTop: 10, paddingTop: 8, textAlign: 'right' }}>
               <button
-                type="button"
-                onClick={handleSendExpiryAlerts}
-                style={{ padding: '6px 10px', fontSize: 12, background: '#7c3aed', color: '#fff', border: 0, borderRadius: 8 }}
+                style={{ background: 'none', color: 'var(--mu)', fontSize: 12, padding: '4px 0' }}
+                onClick={() => {
+                  const pin = prompt('Enter Super Admin Master PIN:');
+                  if (pin === saPin) {
+                    setView('super');
+                    loadSuperAdminList();
+                  } else if (pin !== null) {
+                    alert('Wrong Master PIN!');
+                  }
+                }}
               >
-                ✉️ Send Expiry Emails
+                🔐 Software Owner / Super Admin
               </button>
             </div>
-            <AutoWhatsAppPanel students={students} library={library} onReleaseSeat={handleConfirmExpiryReleaseSeat} onSendWhatsApp={(st, msg) => {
-              dispatchWhatsApp(st, msg);
-              const rem = Math.ceil((Number(st.exp_ts || 0) - Date.now()) / DAY_MS);
-              const evType = rem < 0 ? 'membership_expiry' : 'fee_reminder';
-              sendLibraryEventEmail(st, library, evType, '', msg);
-            }} />
-          <EbooksAttendancePanel students={students} library={library} onSendWhatsApp={dispatchWhatsApp} />
-          {false && metrics.autoWindowStudents.length === 0 ? (
-              <p style={{ color: '#64748b', fontSize: 13, marginBottom: 0 }}>No students in the -2 to +2 day renewal window today.</p>
-            ) : (
-              metrics.autoWindowStudents.map((st) => {
-                const msg = `Hello ${st.name}, your membership at ${library?.name || 'Library'} (Seat ${st.seat || '-'}) expires on ${new Date(st.exp_ts).toLocaleDateString('en-IN')}. Fee: ${formatINR(st.fee)}.`;
+          </div>
+        )}
+
+        {/* 2. LOCK SCREEN */}
+        {me && view === 'lock' && (
+          <>
+            {renderSubscriptionBox(true)}
+            <div className="card" style={{ textAlign: 'center' }}>
+              <b style={{ fontSize: 16 }}>Need Help or Activation Support?</b>
+              <span>📞 +91 {SUPPORT_MOB} · ✉️ {SUPPORT_EMAIL}</span>
+              <div className="acts" style={{ justifyContent: 'center', marginTop: 10 }}>
+                <a className="btn g" target="_blank" rel="noopener" href={`https://wa.me/91${SUPPORT_MOB}?text=${encodeURIComponent('Hello, I need help with Library Manager subscription activation.')}`}>
+                  WhatsApp Support
+                </a>
+                <a className="btn" href={`tel:+91${SUPPORT_MOB}`}>Call Now</a>
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* 3. DASHBOARD VIEW */}
+        {me && view === 'dash' && role === 'admin' && (
+          <>
+            {/* Backup Banner */}
+            <div
+              onClick={() => setView('bk')}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px',
+                borderRadius: 24, marginBottom: 10, cursor: 'pointer', fontSize: 15,
+                background: '#fdeeee', color: '#7a3b3b',
+              }}
+            >
+              <span style={{ fontSize: 22, color: '#dc2626' }}>⚠</span>
+              <span style={{ color: '#7a3b3b', fontSize: 15 }}>
+                Backup your data. <u style={{ fontWeight: 700 }}>Download / Restore</u>
+              </span>
+            </div>
+
+            {/* 2-Day Pre & Post Expiry Auto WhatsApp Banner */}
+            <div className="card" style={{ borderLeft: '5px solid #25a244' }}>
+              <div className="row">
+                <div>
+                  <b style={{ fontSize: 16, margin: 0 }}>⚡ 2-Day Pre &amp; 2-Day Post-Expiry Auto WA</b>
+                  <span style={{ display: 'block', marginTop: 2 }}>
+                    Auto: <b>2 din pehle se expiry ke 2 din baad tak</b> · Due Students: <b>{autoRemCandidates.length}</b>
+                  </span>
+                </div>
+              </div>
+              {autoRemCandidates.length > 0 ? (
+                <div style={{ marginTop: 8 }}>
+                  {autoRemCandidates.map((s) => {
+                    const d = daysLeft(s.exp);
+                    return (
+                      <div key={s.id} style={{ borderTop: '1px dashed var(--bd)', padding: '8px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <div style={{ fontSize: 13 }}>
+                          <b style={{ fontSize: 14, display: 'inline', margin: 0 }}>{s.n}</b> · 📞 {s.p}
+                          <br />
+                          <span style={{ color: 'var(--mu)' }}>
+                            Seat {s.seat || '-'} · Exp: {new Date(s.exp).toLocaleDateString('en-IN')} · {inr(s.fee)}
+                          </span>
+                        </div>
+                        <div style={{ textAlign: 'right' }}>
+                          <span className={`tag ${d < 0 ? 't-bad' : 't-warn'}`}>
+                            {d < 0 ? `${-d}d late` : d === 0 ? 'Exp Today' : `${d}d left`}
+                          </span>
+                          <br />
+                          <button style={{ marginTop: 4, padding: '5px 10px', fontSize: 12, background: '#25a244' }} onClick={() => sendAutoRemWa(s)}>
+                            Send WA
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <span style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
+                  Abhi expiry window (-2 se +2 din) ya overdue list mein koi student nahi hai.
+                </span>
+              )}
+            </div>
+
+            <div className="card" style={{ background: '#fef3c7', color: '#78350f' }}>
+              <span style={{ color: '#92400e' }}>Expected earning this month</span>
+              <b>{inr(totSum)}</b>
+            </div>
+
+            <div className="grid">
+              <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setFilterF('all'); setView('list'); }}>
+                <span>Total Students ›</span>
+                <b>{students.length - pendCount}</b>
+              </div>
+              <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setFilterF('act'); setView('list'); }}>
+                <span>Active ›</span>
+                <b style={{ color: 'var(--ok)' }}>{actCount}</b>
+              </div>
+              <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setFilterF('exp'); setView('list'); }}>
+                <span>Expired ›</span>
+                <b style={{ color: 'var(--bad)' }}>{expCount}</b>
+              </div>
+              <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setFilterF('unp'); setView('list'); }}>
+                <span>Unpaid Fees ›</span>
+                <b>{inr(unpSum)}</b>
+              </div>
+            </div>
+
+            <div className="grid">
+              <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setSubTab('trial'); setView('sub'); }}>
+                <span>On Trial ›</span>
+                <b style={{ color: '#2563eb' }}>{(cfg.tr || []).filter((t) => t.end >= Date.now()).length}</b>
+              </div>
+              <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setSubTab('enq'); setView('sub'); }}>
+                <span>Enquiry ›</span>
+                <b style={{ color: '#9333ea' }}>{(cfg.en || []).length}</b>
+              </div>
+            </div>
+
+            <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setSubTab('req'); setView('sub'); }}>
+              <span>Admissions waiting for owner verification ›</span>
+              <b style={{ color: '#d97706' }}>{pendCount}</b>
+            </div>
+
+            <div className="card">
+              <span>Collected this month</span>
+              <b style={{ color: 'var(--ok)' }}>{inr(colSum)}</b>
+            </div>
+
+            <b style={{ fontSize: 17 }}>Recent admissions</b>
+            <div style={{ marginTop: 8 }}>
+              {students.slice().sort((a, b) => b.id - a.id).slice(0, 8).map((s) => {
+                const d = daysLeft(s.exp);
                 return (
-                  <div key={st.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px dashed #e2e8f0', paddingTop: 8, marginTop: 8 }}>
-                    <div>
-                      <strong>{st.name}</strong> ({toWa91(st.phone_91)})<br />
-                      <small style={{ color: '#64748b' }}>Fee: {formatINR(st.fee)}</small>
+                  <div
+                    key={s.id}
+                    className="card"
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => {
+                      if (s.st === 'temp') {
+                        setSubTab('req');
+                        setView('sub');
+                      } else {
+                        setPayId(s.id);
+                        setIcMode(false);
+                        setView('pay');
+                      }
+                    }}
+                  >
+                    <div className="row">
+                      <div>
+                        <b style={{ fontSize: 16, margin: 0 }}>{s.n}</b>
+                        <span>
+                          {s.sid || '-'} · {s.s} · Seat {s.seat || '-'}
+                        </span>
+                      </div>
+                      {s.st === 'temp' ? (
+                        <span className="tag t-warn">Pending verification</span>
+                      ) : d < 0 ? (
+                        <span className="tag t-bad">Expired</span>
+                      ) : (
+                        <span className="tag t-ok">Active</span>
+                      )}
                     </div>
-                    <button onClick={() => dispatchWhatsApp(st, msg)} style={{ padding: '6px 12px', background: '#16a34a', color: '#fff', border: 0, borderRadius: 8 }}>
-                      Send WA
-                    </button>
                   </div>
                 );
-              })
-            )}
-          </div>
-        </div>
-      )}
-
-      {tab === 'students' && (
-        <div>
-          {students.length === 0 ? (
-            <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 16 }}>
-              No students added yet. Tap <b>Add</b> to create an admission.
+              })}
+              {students.length === 0 && (
+                <div className="card">
+                  <span>No admissions yet.</span>
+                </div>
+              )}
             </div>
-          ) : (
-            students.map((st) => (
-              <div key={st.id} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 14, marginBottom: 10 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <div>
-                    <b style={{ fontSize: 16 }}>{st.name}</b> <small>({st.sid || '-'})</small>{' '}
-                    <span
-                      style={{
-                        fontSize: 11,
-                        padding: '2px 8px',
-                        borderRadius: 99,
-                        fontWeight: 700,
-                        background: st.status === 'deactive' ? '#fee2e2' : '#dcfce7',
-                        color: st.status === 'deactive' ? '#991b1b' : '#166534'
+
+            <button className="full" onClick={() => setView('add')}>+ New Student</button>
+            <button className="full" style={{ background: '#a65a66', marginTop: 8 }} onClick={() => setView('setup')}>
+              ⚙ Library Details
+            </button>
+          </>
+        )}
+
+        {/* 4. STUDENTS LIST VIEW */}
+        {me && view === 'list' && (
+          <>
+            <input placeholder="Search name or phone.." value={searchQ} onChange={(e) => setSearchQ(e.target.value)} />
+            <select value={filterF} onChange={(e) => setFilterF(e.target.value)}>
+              <option value="all">All students</option>
+              <option value="exp">Expired</option>
+              <option value="soon">Expiring soon (7 days)</option>
+              <option value="act">Active</option>
+              <option value="temp">Pending verification</option>
+              <option value="unp">Unpaid (expired + temporary)</option>
+            </select>
+
+            <label style={{ display: 'block', margin: '-2px 0 4px' }}>📥 Import a filled student form (.json)</label>
+            <input
+              type="file"
+              accept=".json,application/json"
+              style={{ marginBottom: 4 }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                const r = new FileReader();
+                r.onload = () => {
+                  try {
+                    const d = JSON.parse(r.result);
+                    if (!d || d.app !== 'library-manager-form' || !d.sid) throw new Error();
+                    const idx = students.findIndex((x) => x.sid === d.sid);
+                    if (idx < 0) {
+                      setStatusMsg(`No student with ID ${d.sid} found.`);
+                      return;
+                    }
+                    const next = [...students];
+                    ['par', 'parp', 'dob', 'a', 'idt', 'idf', 'idb', 'ph'].forEach((k) => {
+                      if (d[k]) next[idx][k] = d[k];
+                    });
+                    putStudents(next);
+                    setStatusMsg(`Form imported for ${next[idx].n} ✓`);
+                  } catch {
+                    setStatusMsg('Invalid student form file.');
+                  }
+                };
+                r.readAsText(f);
+              }}
+            />
+            {statusMsg && <p style={{ fontSize: 13, color: 'var(--mu)', margin: '0 0 6px' }}>{statusMsg}</p>}
+
+            <button style={{ background: '#0284c7', marginBottom: 10, fontSize: 13, padding: '8px 12px' }} onClick={restoreStudentsFromCloud}>
+              ☁ Restore Students from Cloud DB
+            </button>
+
+            {filteredStudents.map((s) => {
+              const d = daysLeft(s.exp);
+              const waMsg = encodeURIComponent(
+                `Hello ${s.n}, your library fee of ${inr(s.fee)} ${d < 0 ? 'is overdue' : 'is due on ' + new Date(s.exp).toLocaleDateString('en-IN')}. Please pay your fee. Thank you.`
+              );
+              return (
+                <div key={s.id} className="card">
+                  <div className="row" style={{ cursor: 'pointer' }} onClick={() => { setSpId(s.id); setView('sp'); }}>
+                    <div>
+                      {s.ph && <img className="av" src={s.ph} alt="" />}
+                      <b style={{ fontSize: 17 }}>{s.n}</b>
+                      <span>
+                        ID {s.sid || '-'} · Seat {s.seat || '-'} · {s.s}
+                        <br />📞 {s.p}
+                      </span>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      {s.st === 'temp' ? (
+                        <span className="tag t-warn">Pending verification</span>
+                      ) : d < 0 ? (
+                        <span className="tag t-bad">Expired {-d} days late</span>
+                      ) : d <= 7 ? (
+                        <span className="tag t-warn">{d} days left</span>
+                      ) : (
+                        <span className="tag t-ok">Active · {d} days left</span>
+                      )}
+                      <br />
+                      <b style={{ fontSize: 16 }}>{inr(s.fee)}</b>
+                    </div>
+                  </div>
+
+                  <div className="acts">
+                    <button onClick={() => { setSpId(s.id); setView('sp'); }}>Profile</button>
+                    {s.st === 'temp' ? (
+                      role === 'mgr' ? (
+                        <button onClick={() => { setPayId(s.id); setIcMode(false); setView('pay'); }}>View</button>
+                      ) : (
+                        <button className="g" onClick={() => { setSubTab('req'); setView('sub'); }}>Verify in Requests</button>
+                      )
+                    ) : (
+                      <>
+                        <button
+                          className="g"
+                          onClick={() => {
+                            const next = students.map((x) =>
+                              x.id === s.id
+                                ? { ...x, exp: Math.max(x.exp, Date.now()) + 30 * D, paid: [...(x.paid || []), { d: Date.now(), amt: x.fee, mode: 'Cash' }] }
+                                : x
+                            );
+                            putStudents(next);
+                          }}
+                        >
+                          Mark Paid ✓
+                        </button>
+                        <button onClick={() => { setPayId(s.id); setIcMode(false); setView('pay'); }}>Receipt</button>
+                      </>
+                    )}
+                    <a className="btn" target="_blank" rel="noopener" href={`https://wa.me/${toWa91(s.p)}?text=${waMsg}`}>
+                      WhatsApp
+                    </a>
+                    <button
+                      className="o"
+                      onClick={() => {
+                        if (pendDel === s.id) {
+                          putStudents(students.filter((x) => x.id !== s.id));
+                          setPendDel(null);
+                        } else {
+                          setPendDel(s.id);
+                          setTimeout(() => setPendDel(null), 3000);
+                        }
                       }}
                     >
-                      {st.status === 'deactive' ? 'Deactive' : 'Active'}
-                    </span>
-                    <br />
-                    <small style={{ color: '#64748b' }}>WhatsApp: {toWa91(st.phone_91)} · Seat {st.seat || '-'} · {st.shift}</small><br />
-                    <small style={{ color: '#64748b' }}>Valid till: {new Date(st.exp_ts).toLocaleDateString('en-IN')}</small>
+                      {pendDel === s.id ? 'Sure? Tap again' : 'Delete'}
+                    </button>
+                    <button onClick={() => setOpenDetails({ ...openDetails, [s.id]: !openDetails[s.id] })}>Details</button>
+                    <button onClick={() => { setPayId(s.id); setIcMode(true); setView('pay'); }}>ID Card</button>
                   </div>
-                  <b>{formatINR(st.fee)}</b>
+
+                  {openDetails[s.id] && (
+                    <div style={{ marginTop: 10, fontSize: 13, color: 'var(--mu)' }}>
+                      Address: {s.a || '-'}
+                      <br />Parent: {s.par || '-'} {s.parp || ''}
+                      <br />DOB: {s.dob || '-'}
+                      <br />ID: {s.idt || '-'}
+                      <br />Payments: {s.paid?.length ? s.paid.map((p) => `${inr(p.amt)} ${p.mode || ''} ${new Date(p.d).toLocaleDateString('en-IN')}`).join(', ') : 'none yet'}
+                      <br />Locker: {s.lk || '-'}
+                      <br />Valid till: {new Date(s.exp).toLocaleDateString('en-IN')}
+                    </div>
+                  )}
                 </div>
-                <div style={{ marginTop: 10, display: 'flex', gap: 8 }}>
+              );
+            })}
+            {filteredStudents.length === 0 && (
+              <div className="card">
+                <span>No students found.</span>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* 5. ADD NEW STUDENT VIEW */}
+        {me && view === 'add' && (
+          <div className="card">
+            {addErr && (
+              <div className="spb" style={{ background: '#fee2e2', color: '#991b1b', fontSize: 14 }}>
+                {addErr}
+              </div>
+            )}
+            <label>Name *</label>
+            <input value={addForm.n} onChange={(e) => setAddForm({ ...addForm, n: e.target.value })} />
+            <label>WhatsApp No (10 digits; automatically saved with 91) *</label>
+            <input type="tel" inputMode="numeric" placeholder="9876543210" maxLength={12} value={addForm.p} onChange={(e) => setAddForm({ ...addForm, p: e.target.value })} />
+            <label>Email ID (for automatic receipt from {SUPPORT_EMAIL})</label>
+            <input type="email" placeholder="student@example.com" value={addForm.em} onChange={(e) => setAddForm({ ...addForm, em: e.target.value })} />
+            <label>Address</label>
+            <input value={addForm.a} onChange={(e) => setAddForm({ ...addForm, a: e.target.value })} />
+            <label>Shift</label>
+            <select
+              value={addForm.s}
+              onChange={(e) => {
+                const shObj = cfg.sh.find((x) => x.n === e.target.value);
+                setAddForm({ ...addForm, s: e.target.value, fee: shObj ? shObj.f : addForm.fee });
+              }}
+            >
+              {cfg.sh.map((x) => (
+                <option key={x.n} value={x.n}>
+                  {x.n} (₹{x.f})
+                </option>
+              ))}
+            </select>
+            <label>Seat (only free seats for this shift)</label>
+            <select value={addForm.seat} onChange={(e) => setAddForm({ ...addForm, seat: e.target.value })}>
+              {Array.from({ length: cfg.seats || 30 }, (_, i) => i + 1)
+                .filter((i) => !busy(addForm.s, i, 0))
+                .map((i) => (
+                  <option key={i} value={String(i)}>
+                    Seat {i}
+                  </option>
+                ))}
+              <option value="">No seat for now</option>
+            </select>
+            <label>Monthly Fee (₹) *</label>
+            <input type="number" value={addForm.fee} onChange={(e) => setAddForm({ ...addForm, fee: e.target.value })} />
+            <label>Joining Date</label>
+            <input type="date" value={addForm.jd} onChange={(e) => setAddForm({ ...addForm, jd: e.target.value })} />
+            <label>Student Photo (camera or gallery)</label>
+            <input type="file" accept="image/*" onChange={async (e) => e.target.files?.[0] && setAddForm({ ...addForm, ph: await imgFit(e.target.files[0], 240) })} />
+            {addForm.ph && <img src={addForm.ph} className="pv" alt="" />}
+            <label>Parent/Guardian Name</label>
+            <input value={addForm.par} onChange={(e) => setAddForm({ ...addForm, par: e.target.value })} />
+            <label>Parent Mobile</label>
+            <input type="tel" maxLength={10} value={addForm.parp} onChange={(e) => setAddForm({ ...addForm, parp: e.target.value })} />
+            <label>Date of Birth</label>
+            <input type="date" value={addForm.dob} onChange={(e) => setAddForm({ ...addForm, dob: e.target.value })} />
+            <label>ID Type</label>
+            <select value={addForm.idt} onChange={(e) => setAddForm({ ...addForm, idt: e.target.value })}>
+              <option>Aadhaar</option>
+              <option>Voter ID</option>
+              <option>Driving Licence</option>
+              <option>College / School ID</option>
+            </select>
+            <label>ID Photo - Front</label>
+            <input type="file" accept="image/*" onChange={async (e) => e.target.files?.[0] && setAddForm({ ...addForm, idf: await imgFit(e.target.files[0], 480) })} />
+            {addForm.idf && <img src={addForm.idf} className="pv" alt="" />}
+            <label>ID Photo - Back</label>
+            <input type="file" accept="image/*" onChange={async (e) => e.target.files?.[0] && setAddForm({ ...addForm, idb: await imgFit(e.target.files[0], 480) })} />
+            {addForm.idb && <img src={addForm.idb} className="pv" alt="" />}
+            <button className="full" onClick={handleSaveStudent}>Save Admission</button>
+          </div>
+        )}
+
+        {/* 6. ACCOUNT & MORE HUB (EXACT SCREENSHOT UI) */}
+        {me && view === 'acc' && (
+          <>
+            {lib && (
+              <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                {lib.logo ? (
+                  <img src={lib.logo} alt="" style={{ width: 48, height: 48, borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--bd)' }} />
+                ) : (
+                  <div style={{ width: 48, height: 48, borderRadius: '50%', background: 'var(--pr)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22 }}>
+                    📚
+                  </div>
+                )}
+                <div>
+                  <b style={{ fontSize: 18, margin: 0 }}>{lib.name}</b>
+                  <span>{lib.addr || ''}</span>
+                </div>
+              </div>
+            )}
+
+            {role === 'mgr' ? (
+              <div className="card" style={{ background: '#fef3c7' }}>
+                <b style={{ fontSize: 16, color: '#78350f' }}>Signed in as manager: {me.name}</b>
+                <span style={{ color: '#92400e', display: 'block', marginBottom: 8 }}>Dashboard and Subscription are disabled.</span>
+                <button onClick={logout} style={{ background: '#dc2626' }}>Sign out</button>
+              </div>
+            ) : (
+              <>
+                <SectionHeading title="ACCOUNT" color="#5b21b6" />
+                <MenuItem title="Profile" desc="Library Name, Mobile No, UPI, Logo" color="#7c3aed" onClick={() => setView('setup')} />
+                <MenuItem
+                  title="WhatsApp"
+                  desc={lib?.wa?.num ? `Connected · +91 ${lib.wa.num}` : 'Connect your library WhatsApp number'}
+                  color="#25a244"
+                  onClick={() => setView('wa')}
+                />
+                <MenuItem
+                  title="Subscription"
+                  badge={
+                    <span className={`tag ${daysLeft(cfg.sub?.exp || 0) >= 0 ? 't-ok' : 't-bad'}`}>
+                      {daysLeft(cfg.sub?.exp || 0) >= 0 ? 'Active' : 'Expired'}
+                    </span>
+                  }
+                  desc={daysLeft(cfg.sub?.exp || 0) >= 0 ? `Expiring in ${daysLeft(cfg.sub.exp)} days` : 'Renew now'}
+                  color="#f59e0b"
+                  onClick={() => { setSubTab('subs'); setView('sub'); }}
+                />
+              </>
+            )}
+
+            <SectionHeading title="LIBRARY SETUP" color="#ea580c" />
+            <MenuItem title="Shifts" desc="Manage time slots for students" color="#3b82f6" onClick={() => { setSubTab('shift'); setView('sub'); }} />
+            <MenuItem title="Lockers" desc="Manage lockers for students" color="#a65a66" onClick={() => { setSubTab('lock'); setView('sub'); }} />
+            <MenuItem title="Packages" desc="Manage packages for students" color="#f97316" onClick={() => { setSubTab('pk'); setView('sub'); }} />
+            {role !== 'mgr' && (
+              <MenuItem title="Managers" desc="Manage receptionists or managers" color="#9333ea" onClick={() => { setSubTab('mgr'); setView('sub'); }} />
+            )}
+            <MenuItem title="Library Expenses" desc="Electricity, rent, cleaning and other expenses" color="#ef4444" onClick={() => { setSubTab('exp'); setView('sub'); }} />
+            <MenuItem title="LoggedIn Devices" desc="View active sessions & sign out devices" color="#a65a66" onClick={() => { setSubTab('dev'); setView('sub'); }} />
+
+            <SectionHeading title="STUDENT MANAGEMENT" color="#15803d" />
+            {role !== 'mgr' && (
+              <MenuItem
+                title="Admission Requests"
+                desc={`${students.filter((s) => s.st === 'temp').length} waiting for your verification`}
+                color="#dc2626"
+                onClick={() => { setSubTab('req'); setView('sub'); }}
+              />
+            )}
+            <MenuItem title="Trial Students" desc="Register 1 to 15 day trials" color="#f59e0b" onClick={() => { setSubTab('trial'); setView('sub'); }} />
+            <MenuItem title="Enquiry Students" desc={`${(cfg.en || []).length} enquiries · enquiry form`} color="#9333ea" onClick={() => { setSubTab('enq'); setView('sub'); }} />
+            <MenuItem title="Seat Map" desc="Tap a seat to manage the student" color="#16a34a" onClick={() => { setSubTab('seat'); setView('sub'); }} />
+            <MenuItem title="Students ID Card" desc="ID Card button for every student in the list" color="#2563eb" onClick={() => setView('list')} />
+            <MenuItem title="Daily Attendance" desc="Mark student IN/OUT time & daily register" color="#16a34a" onClick={() => { setSubTab('att'); setView('sub'); }} />
+            <MenuItem title="Admission & Booking QR" desc="QR poster & self-admission link for new students" color="#0d9488" onClick={() => { setSubTab('qr'); setView('sub'); }} />
+            <MenuItem title="E-Books & Newspapers" desc="Upload & share daily newspapers or e-books with students" color="#7c3aed" onClick={() => { setSubTab('eb'); setView('sub'); }} />
+
+            <SectionHeading title="HELP & SUPPORT" color="#0284c7" />
+            <MenuItem title="Contact Us / Support" desc={`WhatsApp, Call & Email support (${SUPPORT_EMAIL})`} color="#0284c7" onClick={() => { setSubTab('sup'); setView('sub'); }} />
+            <MenuItem title="Auto Email Receipt" desc={`Automatic mail from ${SUPPORT_EMAIL} on admission confirm`} color="#7c3aed" onClick={() => { setSubTab('emailcfg'); setView('sub'); }} />
+            {me.mobile === SUPER_ADMIN_MOB && (
+              <MenuItem
+                title="Super Admin Master Panel"
+                desc="Manage all client libraries, trials & expiries"
+                color="#111827"
+                onClick={() => { setView('super'); loadSuperAdminList(); }}
+              />
+            )}
+          </>
+        )}
+
+        {/* 7. ALL SUB-VIEWS (Subscription, Shifts, Lockers, Packages, Managers, Expenses, Devices, Requests, Trials, Enquiry, Seat Map, Attendance, QR, E-Books, Support, Email Config) */}
+        {me && view === 'sub' && (
+          <>
+            <button style={{ background: '#a65a66', marginBottom: 10 }} onClick={() => setView('acc')}>
+              ‹ Account
+            </button>
+
+            {subTab === 'subs' && renderSubscriptionBox(false)}
+
+            {/* SHIFTS */}
+            {subTab === 'shift' && (
+              <>
+                <div className="card">
+                  <b style={{ fontSize: 17 }}>Shifts (fees are editable)</b>
+                  {cfg.sh.map((x, i) => (
+                    <div key={x.n} className="row" style={{ alignItems: 'center', borderBottom: '1px dashed var(--bd)', padding: '8px 0' }}>
+                      <span style={{ color: 'var(--tx)' }}>
+                        {x.n}
+                        <br /><small>{students.filter((s) => s.s === x.n).length} students</small>
+                      </span>
+                      <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <input
+                          style={{ width: 90, margin: 0 }}
+                          type="number"
+                          value={x.f}
+                          onChange={(e) => {
+                            const nextSh = [...cfg.sh];
+                            nextSh[i].f = +e.target.value || 0;
+                            putCfg({ ...cfg, sh: nextSh });
+                          }}
+                        />
+                        {cfg.sh.length > 1 && (
+                          <button
+                            className="o"
+                            onClick={() => {
+                              const nextSh = cfg.sh.filter((_, idx) => idx !== i);
+                              putCfg({ ...cfg, sh: nextSh });
+                            }}
+                          >
+                            Delete
+                          </button>
+                        )}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <div className="card">
+                  <b style={{ fontSize: 17 }}>New Shift</b>
+                  <label>Name (e.g. Night 6 hours)</label>
+                  <input id="new_sh_n" />
+                  <label>Fee ₹</label>
+                  <input id="new_sh_f" type="number" />
                   <button
+                    className="full"
                     onClick={() => {
-                      setSelectedStudentId(st.id);
-                      setRenFee(st.fee);
-                      setRenMonths(1);
-                      setRenDate(new Date().toISOString().slice(0, 10));
-                      setTab('profile');
+                      const n = document.getElementById('new_sh_n').value.trim();
+                      const f = +document.getElementById('new_sh_f').value;
+                      if (!n || !f) return;
+                      putCfg({ ...cfg, sh: [...cfg.sh, { n, f }] });
+                      document.getElementById('new_sh_n').value = '';
+                      document.getElementById('new_sh_f').value = '';
                     }}
-                    style={{ padding: '7px 12px', background: '#2563eb', color: '#fff', border: 0, borderRadius: 8 }}
                   >
-                    Open Profile &amp; Renewal
+                    Add Shift
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* LOCKERS */}
+            {subTab === 'lock' && (
+              <>
+                <div className="card">
+                  <b style={{ fontSize: 17 }}>Locker Generate</b>
+                  <label>Locker number range</label>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input id="lkf" type="number" placeholder="From (1)" />
+                    <input id="lkt" type="number" placeholder="To (20)" />
+                  </div>
+                  <button
+                    className="full"
+                    onClick={() => {
+                      const a = +document.getElementById('lkf').value;
+                      const z = +document.getElementById('lkt').value;
+                      if (!a || !z || z < a) return;
+                      const nextLk = [...(cfg.lk || [])];
+                      for (let n = a; n <= z; n++) {
+                        if (!nextLk.some((l) => l.no === String(n))) nextLk.push({ no: String(n), sid: 0 });
+                      }
+                      nextLk.sort((x, y) => Number(x.no) - Number(y.no));
+                      putCfg({ ...cfg, lk: nextLk });
+                    }}
+                  >
+                    Generate Lockers
+                  </button>
+                </div>
+                <div className="card">
+                  <b style={{ fontSize: 17 }}>Locker Assign</b>
+                  <label>Free locker</label>
+                  <select id="lka">
+                    {(cfg.lk || []).filter((l) => !l.sid).map((l) => (
+                      <option key={l.no}>{l.no}</option>
+                    ))}
+                  </select>
+                  <label>Student</label>
+                  <select id="lks">
+                    {students.filter((s) => !s.lk).map((s) => (
+                      <option key={s.id} value={s.id}>{s.n} ({s.sid || '-'})</option>
+                    ))}
+                  </select>
+                  <button
+                    className="full"
+                    onClick={() => {
+                      const no = document.getElementById('lka').value;
+                      const id = +document.getElementById('lks').value;
+                      if (!no || !id) return;
+                      putCfg({ ...cfg, lk: cfg.lk.map((l) => (l.no === no ? { ...l, sid: id } : l)) });
+                      putStudents(students.map((s) => (s.id === id ? { ...s, lk: no } : s)));
+                    }}
+                  >
+                    Assign
+                  </button>
+                </div>
+                <div className="card">
+                  <b style={{ fontSize: 17 }}>Lockers: {(cfg.lk || []).length}</b>
+                  {(cfg.lk || []).map((l) => {
+                    const st = l.sid ? students.find((x) => x.id === l.sid) : null;
+                    return (
+                      <div key={l.no} className="row" style={{ alignItems: 'center', borderBottom: '1px dashed var(--bd)', padding: '6px 0' }}>
+                        <b style={{ fontSize: 16, margin: 0 }}>#{l.no}</b>
+                        <span style={{ color: 'var(--tx)' }}>{st ? `${st.n} (${st.sid || '-'})` : 'Free'}</span>
+                        {st ? (
+                          <button
+                            className="o"
+                            onClick={() => {
+                              putCfg({ ...cfg, lk: cfg.lk.map((x) => (x.no === l.no ? { ...x, sid: 0 } : x)) });
+                              putStudents(students.map((s) => (s.lk === l.no ? { ...s, lk: '' } : s)));
+                            }}
+                          >
+                            Free
+                          </button>
+                        ) : (
+                          <button className="o" onClick={() => putCfg({ ...cfg, lk: cfg.lk.filter((x) => x.no !== l.no) })}>
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
+            {/* PACKAGES */}
+            {subTab === 'pk' && (
+              <>
+                <div className="card">
+                  <b style={{ fontSize: 17 }}>Packages: {(cfg.pk || []).length}</b>
+                  {(cfg.pk || []).map((p, i) => (
+                    <div key={i} className="row" style={{ alignItems: 'center', borderBottom: '1px dashed var(--bd)', padding: '8px 0' }}>
+                      <span style={{ color: 'var(--tx)' }}>{p.n}<br /><small>{p.m} month(s)</small></span>
+                      <span>
+                        {inr(p.f)}{' '}
+                        <button className="o" onClick={() => putCfg({ ...cfg, pk: cfg.pk.filter((_, idx) => idx !== i) })}>X</button>
+                      </span>
+                    </div>
+                  ))}
+                  {!(cfg.pk || []).length && <span>No packages yet</span>}
+                </div>
+                <div className="card">
+                  <b style={{ fontSize: 17 }}>New Package</b>
+                  <label>Name (e.g. 3 Month Offer)</label>
+                  <input id="pkn" />
+                  <label>Number of months</label>
+                  <input id="pkm" type="number" />
+                  <label>Total fee ₹</label>
+                  <input id="pkf" type="number" />
+                  <button
+                    className="full"
+                    onClick={() => {
+                      const n = document.getElementById('pkn').value.trim();
+                      const m = +document.getElementById('pkm').value;
+                      const f = +document.getElementById('pkf').value;
+                      if (!n || !m || !f) return;
+                      putCfg({ ...cfg, pk: [...(cfg.pk || []), { n, m, f }] });
+                    }}
+                  >
+                    Add Package
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* MANAGERS */}
+            {subTab === 'mgr' && (
+              <>
+                <div className="card" style={{ background: '#e0f2fe' }}>
+                  <b style={{ fontSize: 16, color: '#0c4a6e' }}>Manager/Staff Access</b>
+                  <span style={{ color: '#075985' }}>
+                    • Cannot access Dashboard or Subscription
+                    <br />• Up to 3 managers
+                    <br />• Admissions taken by managers wait for your verification (Admission Requests)
+                  </span>
+                </div>
+                <div className="card">
+                  <b style={{ fontSize: 17 }}>Managers: {(cfg.mg || []).length}/3</b>
+                  {(cfg.mg || []).map((m, i) => (
+                    <div key={i} className="row" style={{ alignItems: 'center', borderBottom: '1px dashed var(--bd)', padding: '8px 0' }}>
+                      <span style={{ color: 'var(--tx)' }}>{m.n}<br /><small>{m.p} · PIN {m.pin}</small></span>
+                      <button
+                        className="o"
+                        onClick={() => {
+                          saveAcc({ ...acc, users: acc.users.filter((u) => !(u.libId === me.libId && u.mobile === m.p)) });
+                          putCfg({ ...cfg, mg: cfg.mg.filter((_, idx) => idx !== i) });
+                        }}
+                      >
+                        X
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                {(cfg.mg || []).length < 3 && (
+                  <div className="card">
+                    <b style={{ fontSize: 17 }}>Add Manager</b>
+                    <label>Name</label>
+                    <input id="mn" />
+                    <label>Mobile</label>
+                    <input id="mp" type="tel" maxLength={10} />
+                    <label>4 digit PIN</label>
+                    <input id="mk" type="tel" maxLength={4} />
+                    <button
+                      className="full"
+                      onClick={() => {
+                        const n = document.getElementById('mn').value.trim();
+                        const p = clean10(document.getElementById('mp').value);
+                        const k = document.getElementById('mk').value.trim();
+                        if (!n || p.length !== 10 || k.length !== 4) return;
+                        saveAcc({ ...acc, users: [...acc.users, { id: 'U' + Date.now(), libId: me.libId, role: 'manager', name: n, mobile: p, pw: k }] });
+                        putCfg({ ...cfg, mg: [...(cfg.mg || []), { n, p, pin: k }] });
+                      }}
+                    >
+                      Add Manager
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* LIBRARY EXPENSES */}
+            {subTab === 'exp' && (() => {
+              const tt = (cfg.ex || []).reduce((sum, e) => {
+                const d = new Date(e.d);
+                return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear() ? sum + e.a : sum;
+              }, 0);
+              return (
+                <>
+                  <div className="grid">
+                    <div className="card">
+                      <span>This month's expenses</span>
+                      <b style={{ color: 'var(--bad)' }}>{inr(tt)}</b>
+                    </div>
+                    <div className="card">
+                      <span>Net (collection - expenses)</span>
+                      <b style={{ color: colSum - tt < 0 ? 'var(--bad)' : 'var(--ok)' }}>{inr(colSum - tt)}</b>
+                    </div>
+                  </div>
+                  <div className="card">
+                    <label>Expense title (Electricity, Rent, Cleaning..)</label>
+                    <input id="et" />
+                    <label>Amount ₹</label>
+                    <input id="ea" type="number" />
+                    <label>Date</label>
+                    <input id="ed" type="date" defaultValue={now.toISOString().slice(0, 10)} />
+                    <button
+                      className="full"
+                      onClick={() => {
+                        const t = document.getElementById('et').value.trim();
+                        const a = +document.getElementById('ea').value;
+                        const d = document.getElementById('ed').value;
+                        if (!t || !a) return;
+                        putCfg({ ...cfg, ex: [...(cfg.ex || []), { id: Date.now(), t, a, d: d ? new Date(d).getTime() : Date.now() }] });
+                      }}
+                    >
+                      Add Expense
+                    </button>
+                  </div>
+                  {(cfg.ex || []).slice().sort((a, b) => b.d - a.d).map((e) => (
+                    <div key={e.id} className="card row" style={{ alignItems: 'center' }}>
+                      <span style={{ color: 'var(--tx)' }}>{e.t}<br /><small>{new Date(e.d).toLocaleDateString('en-IN')}</small></span>
+                      <span>
+                        {inr(e.a)}{' '}
+                        <button className="o" onClick={() => putCfg({ ...cfg, ex: cfg.ex.filter((x) => x.id !== e.id) })}>X</button>
+                      </span>
+                    </div>
+                  ))}
+                </>
+              );
+            })()}
+
+            {/* LOGGED IN DEVICES */}
+            {subTab === 'dev' && (
+              <>
+                <div className="card" style={{ background: '#f8fafc' }}>
+                  <b style={{ fontSize: 18 }}>📱 LoggedIn Devices ({(cfg.devs || []).length})</b>
+                  <span>Monitor all Owner and Manager sessions signed into this library account.</span>
+                </div>
+                {(cfg.devs || []).map((d) => (
+                  <div key={d.sid} className="card">
+                    <div className="row">
+                      <div>
+                        <b style={{ fontSize: 16, margin: 0 }}>{d.label}</b>
+                        <span>
+                          User: <b>{d.name}</b> ({d.mobile})
+                          <br />Last active: {new Date(d.lastAt).toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <span className={`tag ${d.role === 'owner' ? 't-ok' : 't-warn'}`}>{d.role}</span>
+                    </div>
+                    <div className="acts">
+                      <button
+                        className="o"
+                        onClick={() => {
+                          if (d.uid === getDevUid() && d.userId === me.id) logout();
+                          else putCfg({ ...cfg, devs: cfg.devs.filter((x) => x.sid !== d.sid) });
+                        }}
+                      >
+                        Sign Out Device
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+
+            {/* ADMISSION REQUESTS */}
+            {subTab === 'req' && (() => {
+              const rq = students.filter((s) => s.st === 'temp');
+              return (
+                <>
+                  <div className="card" style={{ background: '#fef3c7' }}>
+                    <b style={{ fontSize: 16, color: '#78350f' }}>Admission Requests: {rq.length}</b>
+                    <span style={{ color: '#92400e' }}>Check that the fee has been received, then verify.</span>
+                  </div>
+                  {rq.map((s) => (
+                    <div key={s.id} className="card">
+                      <div className="row">
+                        <div>
+                          <b style={{ fontSize: 17 }}>{s.n}</b>
+                          <span>
+                            {s.sid || '-'} · {s.s} · Seat {s.seat || '-'}
+                            <br />{s.p}
+                          </span>
+                        </div>
+                        <b style={{ fontSize: 18 }}>{inr(s.fee)}</b>
+                      </div>
+                      <div className="acts">
+                        <button
+                          className="g"
+                          onClick={() => {
+                            const updated = {
+                              ...s,
+                              st: 'ok',
+                              exp: Date.now() + 30 * D,
+                              paid: [...(s.paid || []), { d: Date.now(), amt: s.fee, mode: s.rcv?.mode || 'Cash' }],
+                            };
+                            putStudents(students.map((x) => (x.id === s.id ? updated : x)));
+                            sendConfirmReceiptEmail(updated, true);
+                            setPayId(s.id);
+                            setIcMode(false);
+                            setView('pay');
+                          }}
+                        >
+                          Verify &amp; Confirm ✓
+                        </button>
+                        <button className="o" onClick={() => putStudents(students.filter((x) => x.id !== s.id))}>
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {!rq.length && (
+                    <div className="card">
+                      <span>No admissions are waiting for verification.</span>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+
+            {/* TRIAL STUDENTS */}
+            {subTab === 'trial' && (
+              <>
+                <div className="card">
+                  <b style={{ fontSize: 17 }}>Trial Student Registration</b>
+                  <label>Name *</label>
+                  <input id="tn" />
+                  <label>Mobile *</label>
+                  <input id="tp" type="tel" maxLength={10} />
+                  <label>Shift</label>
+                  <select id="tsh">
+                    {cfg.sh.map((x) => <option key={x.n}>{x.n}</option>)}
+                  </select>
+                  <label>Trial duration (days)</label>
+                  <select id="td">
+                    {Array.from({ length: 15 }, (_, i) => (
+                      <option key={i + 1} value={i + 1}>{i + 1} day(s)</option>
+                    ))}
+                  </select>
+                  <button
+                    className="full"
+                    onClick={() => {
+                      const n = document.getElementById('tn').value.trim();
+                      const p = clean10(document.getElementById('tp').value);
+                      const dd = +document.getElementById('td').value;
+                      if (!n || p.length !== 10) return;
+                      putCfg({ ...cfg, tr: [...(cfg.tr || []), { id: Date.now(), n, p, s: document.getElementById('tsh').value, days: dd, end: Date.now() + dd * D }] });
+                    }}
+                  >
+                    Register Trial
+                  </button>
+                </div>
+                {(cfg.tr || []).map((t) => {
+                  const l = daysLeft(t.end);
+                  return (
+                    <div key={t.id} className="card">
+                      <div className="row">
+                        <div>
+                          <b style={{ fontSize: 17 }}>{t.n}</b>
+                          <span>{t.s}<br />{t.p} · {t.days}-day trial</span>
+                        </div>
+                        <span className={`tag ${l >= 0 ? 't-warn' : 't-bad'}`}>{l >= 0 ? `On Trial · ${l}d left` : 'Trial Ended'}</span>
+                      </div>
+                      <div className="acts">
+                        <button className="o" onClick={() => putCfg({ ...cfg, tr: cfg.tr.filter((x) => x.id !== t.id) })}>Delete</button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </>
+            )}
+
+            {/* ENQUIRY STUDENTS */}
+            {subTab === 'enq' && (
+              <>
+                <div className="card">
+                  <b style={{ fontSize: 17 }}>Enquiry Form</b>
+                  <label>Name *</label>
+                  <input id="en1" />
+                  <label>Mobile *</label>
+                  <input id="en2" type="tel" maxLength={10} />
+                  <label>Preferred shift</label>
+                  <select id="en4">{cfg.sh.map((x) => <option key={x.n}>{x.n}</option>)}</select>
+                  <label>Note</label>
+                  <input id="en6" />
+                  <button
+                    className="full"
+                    onClick={() => {
+                      const n = document.getElementById('en1').value.trim();
+                      const p = clean10(document.getElementById('en2').value);
+                      if (!n || p.length !== 10) return;
+                      putCfg({ ...cfg, en: [...(cfg.en || []), { id: Date.now(), n, p, s: document.getElementById('en4').value, note: document.getElementById('en6').value, date: Date.now() }] });
+                    }}
+                  >
+                    Save Enquiry
+                  </button>
+                </div>
+                {(cfg.en || []).map((t) => (
+                  <div key={t.id} className="card">
+                    <div className="row">
+                      <div>
+                        <b style={{ fontSize: 17 }}>{t.n}</b>
+                        <span>{t.s} · {t.p}{t.note ? ` · ${t.note}` : ''}</span>
+                      </div>
+                      <span className="tag" style={{ background: '#f3e8ff', color: '#6b21a8' }}>Enquiry</span>
+                    </div>
+                    <div className="acts">
+                      <button className="o" onClick={() => putCfg({ ...cfg, en: cfg.en.filter((x) => x.id !== t.id) })}>Delete</button>
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+
+            {/* SEAT MAP */}
+            {subTab === 'seat' && (() => {
+              const sh = cfg.sh[seatShiftIdx]?.n || '';
+              const selOcc = selSeatNum ? occ(sh, selSeatNum) : null;
+              return (
+                <div className="card">
+                  <b style={{ fontSize: 17 }}>Seat Map</b>
+                  <label>Shift</label>
+                  <select value={seatShiftIdx} onChange={(e) => setSeatShiftIdx(+e.target.value)}>
+                    {cfg.sh.map((x, i) => <option key={x.n} value={i}>{x.n}</option>)}
+                  </select>
+                  <label>Total seats</label>
+                  <input
+                    type="number"
+                    value={cfg.seats || 30}
+                    onChange={(e) => putCfg({ ...cfg, seats: Math.max(1, Math.min(300, +e.target.value || 1)) })}
+                  />
+                  <span>🟢 Empty · 🔴 Occupied · 🟠 Temporary</span>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 6, marginTop: 10 }}>
+                    {Array.from({ length: cfg.seats || 30 }, (_, idx) => {
+                      const num = idx + 1;
+                      const o = occ(sh, num);
+                      const bg = o ? (o.st === 'temp' ? '#f59e0b' : '#dc2626') : '#16a34a';
+                      return (
+                        <button key={num} style={{ padding: '10px 0', background: bg }} onClick={() => setSelSeatNum(num)}>
+                          {num}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {selSeatNum && (
+                    <div style={{ marginTop: 12, padding: 12, border: '1px solid var(--bd)', borderRadius: 14 }}>
+                      {selOcc ? (
+                        <>
+                          <b>Seat {selSeatNum}: {selOcc.n}</b>
+                          <span>{selOcc.s} · {selOcc.p}</span>
+                          {!selOcc.k && (
+                            <div className="acts">
+                              <button onClick={() => { setSpId(selOcc.id); setView('sp'); }}>Open Profile</button>
+                              <button className="o" onClick={() => putStudents(students.map((s) => (s.id === selOcc.id ? { ...s, seat: '' } : s)))}>
+                                Clear Seat
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <b>Seat {selSeatNum} is empty</b>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* DAILY ATTENDANCE */}
+            {subTab === 'att' && (() => {
+              const rec = cfg.att?.[attDate] || {};
+              const actS = students.filter((s) => s.st !== 'temp');
+              return (
+                <>
+                  <div className="card">
+                    <b style={{ fontSize: 18 }}>Daily Attendance Register</b>
+                    <label>Select Date</label>
+                    <input type="date" value={attDate} onChange={(e) => setAttDate(e.target.value)} />
+                  </div>
+                  {actS.map((s) => {
+                    const r = rec[s.id];
+                    const nowStr = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+                    return (
+                      <div key={s.id} className="card">
+                        <div className="row">
+                          <div>
+                            <b style={{ fontSize: 16, margin: 0 }}>{s.n}</b>
+                            <span>Seat {s.seat || '-'} · {s.s}</span>
+                          </div>
+                          {r?.in ? (
+                            <span className={`tag ${r.out ? 't-ok' : 't-warn'}`}>
+                              {r.out ? `IN ${r.in} · OUT ${r.out}` : `Inside · IN ${r.in}`}
+                            </span>
+                          ) : (
+                            <span className="tag" style={{ background: '#f1f5f9', color: '#475569' }}>Absent</span>
+                          )}
+                        </div>
+                        <div className="acts">
+                          <button
+                            className="g"
+                            onClick={() => putCfg({ ...cfg, att: { ...cfg.att, [attDate]: { ...rec, [s.id]: { in: nowStr } } } })}
+                          >
+                            Mark IN ✓
+                          </button>
+                          <button
+                            onClick={() => putCfg({ ...cfg, att: { ...cfg.att, [attDate]: { ...rec, [s.id]: { in: r?.in || nowStr, out: nowStr } } } })}
+                          >
+                            Mark OUT
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </>
+              );
+            })()}
+
+            {/* ADMISSION & BOOKING QR */}
+            {subTab === 'qr' && (() => {
+              const link = window.location.origin;
+              const qimg = `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${encodeURIComponent(link)}`;
+              return (
+                <div className="card" style={{ textAlign: 'center' }}>
+                  <b style={{ fontSize: 18 }}>Admission &amp; Booking QR</b>
+                  <span>Students can scan this QR code at your library desk to open your admission link.</span>
+                  <div style={{ margin: '14px auto', padding: 14, background: '#fff', borderRadius: 16, border: '1px solid var(--bd)', maxWidth: 260 }}>
+                    <img src={qimg} alt="QR" style={{ width: '100%', display: 'block', borderRadius: 8 }} />
+                    <b style={{ fontSize: 15, color: '#0f172a', marginTop: 8 }}>{lib?.name || 'Library'}</b>
+                  </div>
+                  <input readOnly value={link} style={{ fontSize: 12 }} />
+                </div>
+              );
+            })()}
+
+            {/* E-BOOKS & NEWSPAPERS */}
+            {subTab === 'eb' && (
+              <>
+                <div className="card">
+                  <b style={{ fontSize: 18 }}>📚 Upload E-Book / Daily Newspaper</b>
+                  <label>Category</label>
+                  <select id="eb_cat">
+                    <option value="Newspaper">📰 Daily Newspaper</option>
+                    <option value="E-Book">📚 E-Book / Study Material</option>
+                    <option value="Current Affairs">📝 Current Affairs / Notes</option>
+                  </select>
+                  <label>Title *</label>
+                  <input id="eb_tit" placeholder="e.g. Dainik Bhaskar / MPPSC Notes" />
+                  <label>Paste Google Drive / Download Link *</label>
+                  <input id="eb_lnk" placeholder="https://drive.google.com/..." />
+                  <button
+                    className="full"
+                    onClick={() => {
+                      const title = document.getElementById('eb_tit').value.trim();
+                      const link = document.getElementById('eb_lnk').value.trim();
+                      const cat = document.getElementById('eb_cat').value;
+                      if (!title || !link) return;
+                      putCfg({ ...cfg, eb: [...(cfg.eb || []), { id: Date.now(), cat, title, link, date: Date.now() }] });
+                      document.getElementById('eb_tit').value = '';
+                      document.getElementById('eb_lnk').value = '';
+                    }}
+                  >
+                    Upload &amp; Save
+                  </button>
+                </div>
+                {(cfg.eb || []).slice().reverse().map((item) => (
+                  <div key={item.id} className="card">
+                    <div className="row">
+                      <div>
+                        <b style={{ fontSize: 17, margin: 0 }}>{item.title}</b>
+                        <span>{item.cat} · {new Date(item.date).toLocaleDateString('en-IN')}</span>
+                      </div>
+                      <button className="o" onClick={() => putCfg({ ...cfg, eb: cfg.eb.filter((x) => x.id !== item.id) })}>Delete</button>
+                    </div>
+                    <div className="acts">
+                      <a className="btn g" target="_blank" rel="noopener" href={`https://wa.me/?text=${encodeURIComponent(`*${lib?.name || 'Library'} — ${item.cat}*\n${item.title}\nRead here: ${item.link}`)}`}>
+                        📢 Share on WhatsApp
+                      </a>
+                      <a className="btn" target="_blank" rel="noopener" href={item.link}>👁 Open</a>
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+
+            {/* CONTACT SUPPORT */}
+            {subTab === 'sup' && (
+              <div className="card">
+                <b style={{ fontSize: 19 }}>🎧 Contact Us &amp; Support</b>
+                <span>Need help with setup, billing, or any feature? Reach out anytime.</span>
+                <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ background: 'var(--bg)', padding: 12, borderRadius: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <span style={{ fontSize: 12 }}>Mobile &amp; WhatsApp Support</span>
+                      <b style={{ fontSize: 17, margin: '2px 0' }}>+91 {SUPPORT_MOB}</b>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <a className="btn" href={`tel:+91${SUPPORT_MOB}`}>📞 Call</a>
+                      <a className="btn g" target="_blank" rel="noopener" href={`https://wa.me/91${SUPPORT_MOB}?text=${encodeURIComponent('Hello, I need support for Library Manager.')}`}>
+                        💬 WhatsApp
+                      </a>
+                    </div>
+                  </div>
+                  <div style={{ background: 'var(--bg)', padding: 12, borderRadius: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <span style={{ fontSize: 12 }}>Email Support</span>
+                      <b style={{ fontSize: 16, margin: '2px 0' }}>{SUPPORT_EMAIL}</b>
+                    </div>
+                    <a className="btn" href={`mailto:${SUPPORT_EMAIL}`}>✉️ Mail</a>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* AUTO EMAIL CONFIG */}
+            {subTab === 'emailcfg' && (
+              <div className="card">
+                <b style={{ fontSize: 18 }}>✉️ Automatic Receipt Email Setup (Resend + Supabase)</b>
+                <span>Student ka admission confirm ya renewal hote hi Supabase Edge Function (`send-library-email`) ke zariye automatic receipt email chala jayega.</span>
+                <br /><br />
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--tx)', fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    style={{ width: 'auto', margin: 0 }}
+                    checked={cfg.emailAuto?.autoOnConfirm !== false}
+                    onChange={(e) => putCfg({ ...cfg, emailAuto: { ...cfg.emailAuto, autoOnConfirm: e.target.checked } })}
+                  />
+                  Auto-send receipt email immediately on admission confirm &amp; renewal
+                </label>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* 8. FULL STUDENT PROFILE VIEW (EXACT SCREENSHOTS 5, 6, 7) */}
+        {me && view === 'sp' && activeSpStudent && (() => {
+          const s = activeSpStudent;
+          const d = daysLeft(s.exp);
+          const temp = s.st === 'temp';
+          const late = !temp && d < 0;
+          const col = temp ? '#d97706' : late ? '#dc2626' : '#16a34a';
+          const lab = temp ? 'Pending' : late ? 'Expired' : 'Active';
+          const penSum = (s.pens || []).reduce((a, p) => a + p.amt, 0);
+          const dueSum = temp ? 0 : d < 0 ? Math.ceil(-d / 30) * s.fee : 0;
+
+          return (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '4px 0 12px' }}>
+                <button onClick={() => setView('list')} style={{ background: '#a65a66' }}>‹ Back</button>
+                <div style={{ fontSize: 20, fontWeight: 700 }}>{lib?.name || 'Student Details'}</div>
+              </div>
+
+              <div className="sc">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                  {s.ph ? (
+                    <img src={s.ph} alt="" style={{ width: 64, height: 64, borderRadius: '50%', objectFit: 'cover' }} />
+                  ) : (
+                    <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#2563eb', color: '#fff', fontWeight: 700, fontSize: 22, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      {s.n.charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                  <div style={{ flex: 1, fontSize: 21, fontWeight: 700 }}>{s.n}</div>
+                  <div style={{ border: `1.5px solid ${col}`, color: col, borderRadius: 99, padding: '6px 12px', fontWeight: 600, fontSize: 14 }}>
+                    ● {lab}
+                  </div>
+                </div>
+
+                <div className="ir" style={{ justifyContent: 'space-between' }}>
+                  <div>
+                    ⏱ <b style={{ fontWeight: 600 }}>{s.s}</b>
+                    <div style={{ marginLeft: 26, color: 'var(--mu)', fontSize: 14 }}>{rup(s.fee)}/-</div>
+                  </div>
+                  <div style={{ border: '1.5px solid var(--bd)', borderRadius: 99, padding: '6px 14px', fontWeight: 600 }}>
+                    💺 {s.seat || '-'}
+                  </div>
+                </div>
+
+                <div className="ir" style={{ justifyContent: 'space-between' }}>
+                  <span>✅ {fd(s.join || s.exp - 30 * D)}</span>
+                  <span>🔄 {fd(s.exp)} <small style={{ color: 'var(--mu)' }}>({late ? `${-d} days ago` : `in ${d} days`})</small></span>
+                </div>
+                <div className="ir" style={{ justifyContent: 'space-between' }}>
+                  <span>👨‍👧 {s.par || '—'}</span>
+                  <span>🪪 {s.idt || '—'}</span>
+                </div>
+                <div className="ir"><span>📍 {s.a || '—'}</span></div>
+                <div className="ir"><span>📞 {s.p} {s.em && `· ✉️ ${s.em}`}</span></div>
+              </div>
+
+              {/* STUDENT NOTE */}
+              <div className="sc">
+                <div className="sh">Student Note</div>
+                <textarea
+                  rows={4}
+                  placeholder="Write student note here..."
+                  value={s.note || ''}
+                  onChange={(e) => putStudents(students.map((x) => (x.id === s.id ? { ...x, note: e.target.value } : x)))}
+                />
+              </div>
+
+              {/* STUDENT SHEET */}
+              <div className="sc">
+                <div className="sh">Student Sheet</div>
+                <div className="ir">🟢 Instant preview sheet</div>
+                <div className="ir">🔵 ID card with photo</div>
+                <div className="ir">🟠 Share or download</div>
+                <div className="acts" style={{ marginTop: 14 }}>
+                  <button className="ob obp" onClick={() => { setPayId(s.id); setIcMode(true); setView('pay'); }}>👁 Preview ID Card</button>
+                  <button className="ob obb" onClick={() => downloadOrSharePdf(s, false)}>⬇ Download Receipt</button>
+                </div>
+              </div>
+
+              {/* FEE & RENEWAL BOX */}
+              <div className="sc">
+                <div className="sh">
+                  <span>Fee</span>
+                  <span style={{ color: 'var(--tx)' }}>{rup(dueSum + penSum)}</span>
+                </div>
+                <div className="spb" style={{ background: late ? '#fde8e8' : '#e8f5e9', color: late ? '#7a1f1f' : '#166534' }}>
+                  {late ? `⚠ ${-d} days late.` : `✓ Active · ${d} days left.`}
+                </div>
+                <div className="acts" style={{ marginTop: 14 }}>
+                  <button
+                    className="ob obp"
+                    onClick={() => {
+                      const amt = (dueSum || s.fee) + penSum;
+                      const updated = {
+                        ...s,
+                        st: 'ok',
+                        exp: Math.max(s.exp, Date.now()) + 30 * D,
+                        paid: [...(s.paid || []), { d: Date.now(), amt, mode: 'Cash' }],
+                        pens: [],
+                      };
+                      putStudents(students.map((x) => (x.id === s.id ? updated : x)));
+                      sendConfirmReceiptEmail(updated, true);
+                      setPayId(s.id);
+                      setIcMode(false);
+                      setView('pay');
+                    }}
+                  >
+                    💳 Collect Fee
+                  </button>
+                  <button
+                    className="ob obr"
+                    onClick={() => {
+                      const val = +prompt('Enter Penalty Amount (₹):');
+                      if (val > 0) {
+                        putStudents(students.map((x) => (x.id === s.id ? { ...x, pens: [...(x.pens || []), { d: Date.now(), amt: val }] } : x)));
+                      }
+                    }}
+                  >
+                    ⚖ Add Penalty
+                  </button>
+                  <button
+                    className="ob obb"
+                    onClick={() => {
+                      const updated = {
+                        ...s,
+                        st: 'ok',
+                        exp: Math.max(s.exp, Date.now()) + 30 * D,
+                        paid: [...(s.paid || []), { d: Date.now(), amt: s.fee, mode: 'UPI' }],
+                      };
+                      putStudents(students.map((x) => (x.id === s.id ? updated : x)));
+                      sendConfirmReceiptEmail(updated, true);
+                      setPayId(s.id);
+                      setIcMode(false);
+                      setView('pay');
+                    }}
+                  >
+                    🔁 Student Renewal
                   </button>
                 </div>
               </div>
-            ))
-          )}
-        </div>
-      )}
 
-      {tab === 'add' && (
-        <form onSubmit={handleSaveAdmission} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 16 }}>
-          <h3 style={{ marginTop: 0 }}>New Student Admission</h3>
-          <label>Student Name *</label>
-          <input value={sName} onChange={(e) => setSName(e.target.value)} required style={{ width: '100%', padding: 10, marginBottom: 10 }} />
-          <label>WhatsApp No (10 digits; automatically saved with 91) *</label>
-          <input value={sPhone} onChange={(e) => setSPhone(e.target.value)} placeholder="9876543210" required style={{ width: '100%', padding: 10, marginBottom: 10 }} />
-          <label>Email ID (for automatic receipt from {SUPPORT_EMAIL})</label>
-          <input type="email" value={sEmail} onChange={(e) => setSEmail(e.target.value)} placeholder="student@example.com" style={{ width: '100%', padding: 10, marginBottom: 10 }} />
-          <label>Address</label>
-          <input value={sAddr} onChange={(e) => setSAddr(e.target.value)} style={{ width: '100%', padding: 10, marginBottom: 10 }} />
-          <label>Shift</label>
-          <select value={sShift} onChange={(e) => setSShift(e.target.value)} style={{ width: '100%', padding: 10, marginBottom: 10 }}>
-            {DEFAULT_SHIFTS.map((sh) => <option key={sh.n} value={sh.n}>{sh.n} (₹{sh.f})</option>)}
-          </select>
-          <label>Seat No</label>
-          <input value={sSeat} onChange={(e) => setSSeat(e.target.value)} style={{ width: '100%', padding: 10, marginBottom: 10 }} />
-          <label>Monthly Fee (₹) *</label>
-          <input type="number" value={sFee} onChange={(e) => setSFee(e.target.value)} required style={{ width: '100%', padding: 10, marginBottom: 10 }} />
-          <label>Admission Date</label>
-          <input type="date" value={sJoinDate} onChange={(e) => setSJoinDate(e.target.value)} style={{ width: '100%', padding: 10, marginBottom: 12 }} />
-          <button type="submit" style={{ width: '100%', padding: 12, background: '#16a34a', color: '#fff', border: 0, borderRadius: 10, fontWeight: 600 }}>
-            Save Admission &amp; Generate Receipt
-          </button>
-        </form>
-      )}
+              {/* SEND MESSAGE BOX */}
+              <div className="sc">
+                <div className="sh">Send Message</div>
+                <textarea id="spmsg_box" placeholder={`Type your message for ${s.n}`} style={{ minHeight: 110 }} />
+                <div className="chips">
+                  <button
+                    className="ch"
+                    onClick={() => {
+                      document.getElementById('spmsg_box').value = `Hello ${s.n}, welcome to ${lib?.name || 'our library'}! Your shift is ${s.s} and seat no is ${s.seat || '-'}.`;
+                    }}
+                  >
+                    🎉 Welcome Message
+                  </button>
+                  <button
+                    className="ch"
+                    onClick={() => {
+                      document.getElementById('spmsg_box').value = `Hello ${s.n}, your seat number is ${s.seat || '-'} (${s.s}).`;
+                    }}
+                  >
+                    💺 Seat No
+                  </button>
+                  <button
+                    className="ch"
+                    onClick={() => {
+                      document.getElementById('spmsg_box').value = `Hello ${s.n}, your library fee of ${inr(s.fee)} is due on ${fd(s.exp)}. Thank you.`;
+                    }}
+                  >
+                    👍 Fee Reminder
+                  </button>
+                </div>
+                <div className="acts" style={{ justifyContent: 'flex-end' }}>
+                  <button
+                    className="ob obb"
+                    onClick={() => {
+                      const msg = document.getElementById('spmsg_box').value.trim();
+                      if (msg) window.open(`https://wa.me/${toWa91(s.p)}?text=${encodeURIComponent(msg)}`, '_blank');
+                    }}
+                  >
+                    💬 Send Message
+                  </button>
+                </div>
+              </div>
+            </>
+          );
+        })()}
 
-      {tab === 'profile' && selectedStudent && (
-        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 16 }}>
-          <button onClick={() => setTab('students')} style={{ marginBottom: 10, padding: '6px 10px', background: '#64748b', color: '#fff', border: 0, borderRadius: 8 }}>
-            ‹ Back to Students
-          </button>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
-            <h3 style={{ margin: 0 }}>{selectedStudent.name} ({selectedStudent.sid || '-'})</h3>
+        {/* 9. RECEIPT / PENDING VERIFICATION / ID CARD VIEW */}
+        {me && view === 'pay' && payId && (() => {
+          const s = students.find((x) => x.id === payId);
+          if (!s) return null;
+          return (
+            <>
+              {icMode ? (
+                <div className="card" style={{ textAlign: 'center' }}>
+                  {icPreviewUrl && <img alt="ID Card" src={icPreviewUrl} style={{ maxWidth: '100%', borderRadius: 12 }} />}
+                  <br />
+                  <span>Long-press or save the ID card image to share on WhatsApp or print.</span>
+                </div>
+              ) : s.st === 'temp' ? (
+                <>
+                  <div className="card">
+                    <span className="tag t-warn">Pending verification</span>
+                    <b style={{ fontSize: 20, marginTop: 10 }}>{s.n}</b>
+                    <span>ID {s.sid || '-'} · Seat {s.seat || '-'} · {s.s}</span>
+                  </div>
+                  <div className="card">
+                    <span>Fee for this shift</span>
+                    <b style={{ fontSize: 32 }}>{inr(s.fee)}</b>
+                    {lib?.qr && (
+                      <div style={{ textAlign: 'center', margin: '10px 0' }}>
+                        <img alt="Payment QR" src={lib.qr} style={{ maxWidth: 240, width: '100%', borderRadius: 12 }} />
+                      </div>
+                    )}
+                    <span>This admission is in Admission Requests until the owner verifies payment.</span>
+                    {role !== 'mgr' && (
+                      <div className="acts">
+                        <button
+                          className="g"
+                          onClick={() => {
+                            const updated = {
+                              ...s,
+                              st: 'ok',
+                              exp: Date.now() + 30 * D,
+                              paid: [...(s.paid || []), { d: Date.now(), amt: s.fee, mode: 'Cash' }],
+                            };
+                            putStudents(students.map((x) => (x.id === s.id ? updated : x)));
+                            sendConfirmReceiptEmail(updated, true);
+                          }}
+                        >
+                          Verify &amp; Confirm Payment ✓
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="card" style={{ textAlign: 'center' }}>
+                  <span className="tag t-ok">Admission Complete ✓</span>
+                  <b style={{ fontSize: 16, margin: '6px 0 10px' }}>Fee Receipt Preview</b>
+                  {rcPreviewUrl && <img alt="Fee receipt" src={rcPreviewUrl} style={{ width: '100%', border: '1px solid var(--bd)', borderRadius: 14 }} />}
+                  <div className="acts">
+                    <button className="g" onClick={() => downloadOrSharePdf(s, true)}>Share PDF on WhatsApp</button>
+                    <button onClick={() => downloadOrSharePdf(s, false)}>Save PDF</button>
+                    {s.em && (
+                      <button style={{ background: '#7c3aed' }} onClick={() => sendConfirmReceiptEmail(s, false)}>
+                        ✉️ Mail Receipt
+                      </button>
+                    )}
+                  </div>
+                  {mailStatus && <p style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600 }}>{mailStatus}</p>}
+                </div>
+              )}
+              <button className="full" style={{ background: '#a65a66' }} onClick={() => setView('list')}>
+                Go to students list
+              </button>
+            </>
+          );
+        })()}
+
+        {/* 10. LIBRARY PROFILE SETUP */}
+        {me && view === 'setup' && (
+          <div className="card">
+            <b style={{ fontSize: 18 }}>Library Signup / Details</b>
+            <span>These details appear on student IDs and receipts.</span>
+            <br /><br />
+            <label>Library name *</label>
+            <input id="ln" defaultValue={lib?.name || ''} />
+            <label>Owner / Admin name</label>
+            <input id="lo_name" defaultValue={lib?.owner || ''} />
+            <label>Library Mobile *</label>
+            <input id="lm" type="tel" maxLength={10} defaultValue={lib?.mob || ''} />
+            <label>Library address *</label>
+            <input id="la" defaultValue={lib?.addr || ''} />
+            <label>UPI ID (for collecting fees)</label>
+            <input id="lu" defaultValue={lib?.upi || ''} placeholder="name@upi" />
+            <label>Refund policy (shown on receipt)</label>
+            <input id="lp" defaultValue={lib?.pol || 'NO REFUND: Fees once paid are non-refundable.'} />
+            <label>Library Logo (optional)</label>
+            <input
+              type="file"
+              accept="image/*"
+              onChange={async (e) => {
+                if (!e.target.files?.[0]) return;
+                const logo = await imgFit(e.target.files[0], 200);
+                putLib({ ...lib, logo });
+              }}
+            />
+            {lib?.logo && <img src={lib.logo} className="pv" alt="" />}
             <button
-              type="button"
-              onClick={() => handleToggleStudentActive(selectedStudent.id)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                padding: '7px 14px',
-                borderRadius: 99,
-                border: 0,
-                fontWeight: 700,
-                fontSize: 13,
-                cursor: 'pointer',
-                background: selectedStudent.status === 'deactive' ? '#fee2e2' : '#dcfce7',
-                color: selectedStudent.status === 'deactive' ? '#991b1b' : '#166534'
+              className="full"
+              onClick={() => {
+                const n = document.getElementById('ln').value.trim();
+                const m = clean10(document.getElementById('lm').value);
+                const a = document.getElementById('la').value.trim();
+                if (!n || m.length !== 10 || !a) return;
+                putLib({
+                  ...lib,
+                  name: n,
+                  owner: document.getElementById('lo_name').value.trim(),
+                  mob: m,
+                  addr: a,
+                  upi: document.getElementById('lu').value.trim(),
+                  pol: document.getElementById('lp').value.trim(),
+                  pre: lib?.pre || mkPre(n),
+                });
+                setView('acc');
               }}
             >
-              <span
-                style={{
-                  width: 10,
-                  height: 10,
-                  borderRadius: '50%',
-                  background: selectedStudent.status === 'deactive' ? '#dc2626' : '#16a34a',
-                  display: 'inline-block'
+              Save
+            </button>
+          </div>
+        )}
+
+        {/* 11. WHATSAPP CONNECTION */}
+        {me && view === 'wa' && (
+          <>
+            <button onClick={() => setView('acc')} style={{ background: '#a65a66', marginBottom: 10 }}>‹ Back</button>
+            <div className="sc">
+              <b style={{ fontSize: 18 }}>💬 Library WhatsApp Connection</b>
+              <br /><br />
+              <label>Library WhatsApp number (10 digits)</label>
+              <input id="wa_n" type="tel" maxLength={10} defaultValue={lib?.wa?.num || lib?.mob || ''} />
+              <button
+                className="full"
+                style={{ background: '#25a244' }}
+                onClick={() => {
+                  const num = clean10(document.getElementById('wa_n').value);
+                  if (num.length !== 10) return;
+                  putLib({ ...lib, wa: { num, at: Date.now() } });
+                  setStatusMsg('WhatsApp connected and saved ✓');
+                }}
+              >
+                Save WhatsApp
+              </button>
+              {statusMsg && <p style={{ fontSize: 13, color: 'var(--ok)' }}>{statusMsg}</p>}
+            </div>
+          </>
+        )}
+
+        {/* 12. BACKUP & RESTORE */}
+        {me && view === 'bk' && (
+          <>
+            <div className="card">
+              <b style={{ fontSize: 20 }}>Backup &amp; Restore</b>
+              <span>Download a JSON backup file or restore from an existing backup file.</span>
+              <div className="acts">
+                <button
+                  onClick={() => {
+                    const data = JSON.stringify({ v: 1, app: 'library-manager', at: Date.now(), students, lib, cfg });
+                    const a = document.createElement('a');
+                    a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+                    a.download = `library-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                    a.click();
+                  }}
+                >
+                  Download Backup File
+                </button>
+              </div>
+              <label style={{ display: 'block', marginTop: 12 }}>Restore from backup file</label>
+              <input
+                type="file"
+                accept=".json,application/json"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  const r = new FileReader();
+                  r.onload = () => {
+                    try {
+                      const d = JSON.parse(r.result);
+                      if (d.app !== 'library-manager') throw new Error();
+                      if (d.students) putStudents(d.students);
+                      if (d.lib) putLib(d.lib);
+                      if (d.cfg) putCfg(d.cfg);
+                      setStatusMsg(`Restored ✓ ${d.students?.length || 0} students.`);
+                    } catch {
+                      setStatusMsg('Invalid backup file.');
+                    }
+                  };
+                  r.readAsText(f);
                 }}
               />
-              {selectedStudent.status === 'deactive' ? 'Deactive (Tap to Activate)' : 'Active (Tap to Deactivate)'}
-            </button>
-          </div>
-          <p style={{ color: '#475569', fontSize: 14 }}>
-            Saved WhatsApp DB No: <b>{toWa91(selectedStudent.phone_91)}</b><br />
-            Shift: <b>{selectedStudent.shift}</b> · Seat: <b>{selectedStudent.seat || '-'}</b><br />
-            Current Admission Date: <b>{new Date(selectedStudent.join_ts).toLocaleDateString('en-IN')}</b><br />
-            Current Valid Till: <b>{new Date(selectedStudent.exp_ts).toLocaleDateString('en-IN')}</b>
-          </p>
-
-          <form onSubmit={handleStudentRenewal} style={{ borderTop: '1px dashed #cbd5e1', paddingTop: 12, marginTop: 12 }}>
-            <h4>🔁 Student Renewal (Next Month Fee &amp; Date Update)</h4>
-            <label>New Admission / Renewal Date</label>
-            <input type="date" value={renDate} onChange={(e) => setRenDate(e.target.value)} required style={{ width: '100%', padding: 10, marginBottom: 10 }} />
-            <label>Renewal Duration</label>
-            <select value={renMonths} onChange={(e) => setRenMonths(Number(e.target.value))} style={{ width: '100%', padding: 10, marginBottom: 10 }}>
-              <option value={1}>1 Month (Next Month)</option>
-              <option value={2}>2 Months</option>
-              <option value={3}>3 Months</option>
-              <option value={6}>6 Months</option>
-            </select>
-            <label>Renewal Fee (₹)</label>
-            <input type="number" value={renFee} onChange={(e) => setRenFee(e.target.value)} required style={{ width: '100%', padding: 10, marginBottom: 10 }} />
-            <label>Payment Mode</label>
-            <select value={renMode} onChange={(e) => setRenMode(e.target.value)} style={{ width: '100%', padding: 10, marginBottom: 12 }}>
-              <option value="Cash">Cash</option>
-              <option value="UPI">UPI</option>
-            </select>
-            <button type="submit" style={{ width: '100%', padding: 12, background: '#16a34a', color: '#fff', border: 0, borderRadius: 10, fontWeight: 600 }}>
-              Update Student &amp; Generate Fee Receipt
-            </button>
-          </form>
-        </div>
-      )}
-
-      {tab === 'receipt' && receiptStudent && (
-        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 16 }}>
-          <h3 style={{ marginTop: 0 }}>✅ Fee Receipt Generated</h3>
-          <pre style={{ background: '#f8fafc', padding: 12, borderRadius: 10, whiteSpace: 'pre-wrap', fontSize: 13 }}>
-            {buildReceiptPayload(receiptStudent, library, SUPPORT_EMAIL).message}
-          </pre>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button
-              onClick={() => dispatchWhatsApp(receiptStudent, buildReceiptPayload(receiptStudent, library, SUPPORT_EMAIL).message)}
-              style={{ padding: '10px 14px', background: '#16a34a', color: '#fff', border: 0, borderRadius: 8 }}
-            >
-              Send Receipt on WhatsApp
-            </button>
-            <button
-              onClick={() => sendReceiptEmailBackground(receiptStudent, library)}
-              style={{ padding: '10px 14px', background: '#7c3aed', color: '#fff', border: 0, borderRadius: 8 }}
-            >
-              Send Email ({SUPPORT_EMAIL})
-            </button>
-          </div>
-        </div>
-      )}
-
-      {tab === 'account' && (
-        <form onSubmit={handleSaveGatewaySettings} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 16 }}>
-          <h3 style={{ marginTop: 0 }}>Account · Direct WhatsApp &amp; Auto Email</h3>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-            <input type="checkbox" checked={waDirectEnabled} onChange={(e) => setWaDirectEnabled(e.target.checked)} />
-            Send WhatsApp directly via Gateway API (no manual app switch)
-          </label>
-          <label>WhatsApp Gateway URL (HTTPS POST)</label>
-          <input value={waApiUrl} onChange={(e) => setWaApiUrl(e.target.value)} placeholder="https://gateway.example.com/send" style={{ width: '100%', padding: 10, marginBottom: 10 }} />
-          <label>WhatsApp API Token</label>
-          <input type="password" value={waApiToken} onChange={(e) => setWaApiToken(e.target.value)} style={{ width: '100%', padding: 10, marginBottom: 14 }} />
-
-          <h4>✉️ Resend Auto-Email System (Supabase Edge + Resend)</h4>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-            <input type="checkbox" checked={autoEmailEnabled} onChange={(e) => setAutoEmailEnabled(e.target.checked)} />
-            Enable Automatic Resend Emails (Admission, Renewal Receipt, Reminders, Expiry)
-          </label>
-          <label>Resend API Key (`re_...` — or set via `supabase secrets set RESEND_API_KEY`)</label>
-          <input
-            type="password"
-            value={resendApiKey}
-            onChange={(e) => setResendApiKey(e.target.value)}
-            placeholder="re_xxxxxxxxxxxxxxxxxxxxxxxxx"
-            style={{ width: '100%', padding: 10, marginBottom: 10 }}
-          />
-          <label>Resend Verified Sender (`From` Address)</label>
-          <input
-            value={resendFromEmail}
-            onChange={(e) => setResendFromEmail(e.target.value)}
-            placeholder="Library Manager <onboarding@resend.dev>"
-            style={{ width: '100%', padding: 10, marginBottom: 10 }}
-          />
-          <label>Reply-To Gmail ID</label>
-          <input
-            type="email"
-            value={resendReplyTo}
-            onChange={(e) => setResendReplyTo(e.target.value)}
-            placeholder="gyaan151@gmail.com"
-            style={{ width: '100%', padding: 10, marginBottom: 12 }}
-          />
-
-          <button type="submit" style={{ width: '100%', padding: 12, background: '#2563eb', color: '#fff', border: 0, borderRadius: 10, fontWeight: 600 }}>
-            Save Resend &amp; Gateway Settings
-          </button>
-
-          <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-            <input
-              type="email"
-              value={testMailTo}
-              onChange={(e) => setTestMailTo(e.target.value)}
-              placeholder={session?.user?.email || SUPPORT_EMAIL}
-              style={{ flex: 1, padding: 10 }}
-            />
-            <button
-              type="button"
-              onClick={handleSendTestResendEmail}
-              style={{ padding: '10px 14px', background: '#16a34a', color: '#fff', border: 0, borderRadius: 10, fontWeight: 600 }}
-            >
-              Send Test Mail
-            </button>
-          </div>
-          <p style={{ fontSize: 12, color: '#64748b', marginTop: 10 }}>
-            Vendor UPI: {VENDOR_UPI} · WhatsApp: +{VENDOR_WHATSAPP} · Support: {SUPPORT_EMAIL} / +91 {SUPPORT_MOBILE}
-          </p>
-        </form>
-      )}
-
-      {tab === 'account' && (
-        <>
-          <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 16, marginTop: 12 }}>
-            <h4 style={{ marginTop: 0 }}>🔐 Password Reset Link (Supabase Auth + Resend)</h4>
-            <label>Account Email ID</label>
-            <input
-              type="email"
-              value={resetEmailInp || session?.user?.email || ''}
-              onChange={(e) => setResetEmailInp(e.target.value)}
-              placeholder="owner@example.com"
-              style={{ width: '100%', padding: 10, marginBottom: 10 }}
-            />
-            <button
-              type="button"
-              onClick={() => handlePasswordReset(resetEmailInp || session?.user?.email)}
-              style={{ width: '100%', padding: 10, background: '#dc2626', color: '#fff', border: 0, borderRadius: 8, fontWeight: 600 }}
-            >
-              Send Secure Password Reset Email
-            </button>
-          </div>
-
-          <form onSubmit={handleBroadcastNotice} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 16, marginTop: 12 }}>
-            <h4 style={{ marginTop: 0 }}>📢 Library Notification Email (All Students)</h4>
-            <label>Notice Subject *</label>
-            <input
-              value={noticeTitle}
-              onChange={(e) => setNoticeTitle(e.target.value)}
-              placeholder="e.g. Holiday Notice / Timing Update"
-              required
-              style={{ width: '100%', padding: 10, marginBottom: 10 }}
-            />
-            <label>Notice Message *</label>
-            <textarea
-              value={noticeBody}
-              onChange={(e) => setNoticeBody(e.target.value)}
-              placeholder="सभी छात्रों के लिए महत्वपूर्ण सूचना..."
-              required
-              style={{ width: '100%', minHeight: 90, padding: 10, marginBottom: 10 }}
-            />
-            <button type="submit" style={{ width: '100%', padding: 10, background: '#7c3aed', color: '#fff', border: 0, borderRadius: 8, fontWeight: 600 }}>
-              Send Notification Email to All Students
-            </button>
-          </form>
-        </>
-      )}
-
-      {tab === 'super' && isSuperAdmin && (
-        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 16 }}>
-          <h3 style={{ marginTop: 0 }}>Super Admin Panel ({allLibraries.length} Libraries)</h3>
-          {allLibraries.map((lib) => (
-            <div key={lib.id} style={{ borderTop: '1px dashed #e2e8f0', paddingTop: 10, marginTop: 10 }}>
-              <b>{lib.name}</b> · {lib.mobile} · Plan: {lib.subscription?.plan || 'N/A'}
+              {statusMsg && <p style={{ fontSize: 13, color: 'var(--ok)' }}>{statusMsg}</p>}
             </div>
-          ))}
-        </div>
-      )}
+            <button className="full" style={{ background: '#a65a66' }} onClick={() => setView('dash')}>Back to dashboard</button>
+          </>
+        )}
 
-      <nav style={{ position: 'fixed', left: 0, right: 0, bottom: 0, background: '#fff', borderTop: '1px solid #cbd5e1', display: 'flex' }}>
-        {[
-          ['dash', '📊 Dashboard'],
-          ['students', '👥 Students'],
-          ['add', '➕ Add'],
-          ['account', '⚙️ Account']
-        ].map(([key, label]) => (
-          <button
-            key={key}
-            onClick={() => setTab(key)}
-            style={{
-              flex: 1,
-              padding: 14,
-              background: 'none',
-              border: 0,
-              fontWeight: tab === key ? 700 : 400,
-              color: tab === key ? '#2563eb' : '#475569'
-            }}
-          >
-            {label}
+        {/* 13. SUPER ADMIN MASTER PANEL */}
+        {view === 'super' && (
+          <>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <button style={{ background: '#a65a66' }} onClick={() => setView(me ? 'acc' : 'auth')}>‹ Exit Master Panel</button>
+              <button onClick={loadSuperAdminList}>🔄 Refresh Live</button>
+            </div>
+            <div className="card">
+              <input placeholder="Search library name, owner or mobile..." value={saQ} onChange={(e) => setSaQ(e.target.value)} />
+              <select value={saFilter} onChange={(e) => setSaFilter(e.target.value)}>
+                <option value="all">All Libraries</option>
+                <option value="trial">On Free Trial</option>
+                <option value="exp">Expired / Locked</option>
+              </select>
+            </div>
+            {saList
+              .filter((x) => {
+                const dl = daysLeft(x.exp || 0);
+                const isExp = x.is_locked || dl < 0;
+                if (saQ && !((x.lib_name || '') + (x.owner_name || '') + (x.owner_mobile || '')).toLowerCase().includes(saQ.toLowerCase())) return false;
+                if (saFilter === 'trial') return !isExp && /Trial/i.test(x.plan || '');
+                if (saFilter === 'exp') return isExp;
+                return true;
+              })
+              .map((x) => {
+                const dl = daysLeft(x.exp || 0);
+                return (
+                  <div key={x.lib_id} className="card">
+                    <div className="row">
+                      <div>
+                        <b style={{ fontSize: 17, margin: 0 }}>{x.lib_name}</b>
+                        <span>
+                          Owner: {x.owner_name} · 📞 {x.owner_mobile}
+                          <br />Plan: <b>{x.plan}</b> · Students: {x.students_count || 0}/{x.seats_limit || 50}
+                        </span>
+                      </div>
+                      <span className={`tag ${x.is_locked || dl < 0 ? 't-bad' : 't-ok'}`}>
+                        {x.is_locked ? 'Locked' : dl < 0 ? `Expired ${-dl}d` : `Active · ${dl}d`}
+                      </span>
+                    </div>
+                    <div className="acts">
+                      <button className="g" onClick={() => updateSuperLib(x.lib_id, { plan: 'Monthly Plan', exp: Math.max(x.exp || 0, Date.now()) + 30 * D, seats_limit: 50, is_locked: false })}>
+                        +30d (₹199)
+                      </button>
+                      <button className="g" onClick={() => updateSuperLib(x.lib_id, { plan: '1 Year Plan (50 Seats)', exp: Math.max(x.exp || 0, Date.now()) + 365 * D, seats_limit: 50, is_locked: false })}>
+                        +1Yr 50s (₹2900)
+                      </button>
+                      <button className="g" onClick={() => updateSuperLib(x.lib_id, { plan: '1 Year Unlimited (100+ Seats)', exp: Math.max(x.exp || 0, Date.now()) + 365 * D, seats_limit: 999, is_locked: false })}>
+                        +1Yr 100+ (₹5900)
+                      </button>
+                      <button className="o" onClick={() => updateSuperLib(x.lib_id, { is_locked: !x.is_locked })}>
+                        {x.is_locked ? 'Unlock' : 'Lock'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+          </>
+        )}
+      </main>
+
+      {/* BOTTOM NAVIGATION BAR */}
+      {me && !['setup', 'auth', 'lock', 'super'].includes(view) && (
+        <nav>
+          {role !== 'mgr' && (
+            <button className={view === 'dash' ? 'on' : ''} onClick={() => setView('dash')}>
+              📊<br />Dashboard
+            </button>
+          )}
+          <button className={['list', 'sp', 'pay'].includes(view) ? 'on' : ''} onClick={() => setView('list')}>
+            👥<br />Students
           </button>
-        ))}
-      </nav>
-    </div>
+          <button className={view === 'add' ? 'on' : ''} onClick={() => setView('add')}>
+            ➕<br />Add
+          </button>
+          <button className={['acc', 'sub', 'wa', 'bk'].includes(view) ? 'on' : ''} onClick={() => setView('acc')}>
+            ⚙️<br />Account
+          </button>
+        </nav>
+      )}
+    </>
   );
 }
