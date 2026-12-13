@@ -466,11 +466,21 @@ export default function App() {
 
   // Save New Student
   const handleSaveStudent = () => {
-    const n = addForm.n.trim();
-    const p10 = clean10(addForm.p);
-    const fee = Number(addForm.fee);
-    if (!n || p10.length !== 10 || !fee) {
-      setAddErr('Please enter valid Student Name, 10-digit WhatsApp number, and Monthly Fee.');
+    const n = String(addForm.n || '').trim();
+    const rawDigits = String(addForm.p || '').replace(/\D/g, '');
+    const p10 = rawDigits.length >= 10 ? rawDigits.slice(-10) : rawDigits;
+    const fee = Number(String(addForm.fee || '').replace(/[^\d.]/g, ''));
+
+    if (!n) {
+      setAddErr('Please enter Student Name.');
+      return;
+    }
+    if (p10.length !== 10) {
+      setAddErr(`Please enter a valid 10-digit WhatsApp number (currently ${p10.length} digits).`);
+      return;
+    }
+    if (!fee || fee <= 0) {
+      setAddErr('Please enter a valid Monthly Fee.');
       return;
     }
     const lim = cfg.sub?.seatsLimit || 50;
