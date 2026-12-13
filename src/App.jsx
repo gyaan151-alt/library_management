@@ -1614,6 +1614,9 @@ export default function App() {
         {/* 5. ADD NEW STUDENT VIEW */}
         {me && view === 'add' && (
           <div className="card">
+            <h2 style={{ fontSize: 22, fontWeight: 800, margin: '0 0 12px', color: 'var(--tx)', borderBottom: '2px solid var(--bd)', paddingBottom: 8 }}>
+  Student Admission Details
+</h2>
             {addErr && (
               <div className="spb" style={{ background: '#fee2e2', color: '#991b1b', fontSize: 14 }}>
                 {addErr}
