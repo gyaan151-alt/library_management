@@ -36,7 +36,7 @@ const blankCfg = () => ({
   eb: [],
   devs: [],
   autoRem: { enabled: true, includeQr: true, lang: 'hinglish', note: '' },
-  emailAuto: { senderEmail: SUPPORT_EMAIL, autoOnConfirm: true },
+  emailAuto: { senderEmail: SUPPORT_EMAIL, autoOnConfirm: true, autoRenewalRem: true },
   sub: { plan: 'Not Started', exp: 0, seatsLimit: 50, trialUsed: false, manualLock: false },
 });
 
@@ -145,8 +145,10 @@ export default function App() {
   const [statusMsg, setStatusMsg] = useState('');
   const [mailStatus, setMailStatus] = useState('');
 
-  // Auth states
+  // Auth & Forgot Password states
   const [isSignup, setIsSignup] = useState(false);
+  const [isForgot, setIsForgot] = useState(false);
+  const [fgForm, setFgForm] = useState({ mob: '', libName: '', newPw: '' });
   const [authForm, setAuthForm] = useState({ lmb: '', lpw: '', sn: '', so: '', sm: '', sa: '', sp: '' });
   const [authErr, setAuthErr] = useState('');
 
@@ -196,7 +198,7 @@ export default function App() {
   const [saFilter, setSaFilter] = useState('all');
   const [saQ, setSaQ] = useState('');
 
-  // Sub-page forms
+  // Sub-page forms & Auto-Reminder Trackers
   const [seatShiftIdx, setSeatShiftIdx] = useState(0);
   const [selSeatNum, setSelSeatNum] = useState(null);
   const [attDate, setAttDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -207,10 +209,16 @@ export default function App() {
       return {};
     }
   });
+  const [autoEmailSent, setAutoEmailSent] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('lm_auto_email_rem_v1') || '{}');
+    } catch {
+      return {};
+    }
+  });
 
   const role = me?.role === 'owner' ? 'admin' : 'mgr';
   const isTrialEligible = me && cfg?.sub && !cfg.sub.trialUsed && (!cfg.sub.exp || cfg.sub.plan === 'Not Started');
-  const isSubExpired = me && cfg?.sub && (cfg.sub.manualLock || Date.now() > cfg.sub.exp);
 
   // Persist helpers
   const saveAcc = (next) => {
@@ -299,7 +307,7 @@ export default function App() {
       .catch(() => {});
   }, [me, view]);
 
-  // Mark Admission Payment (Cash / UPI) — records payment ONLY, keeps student in Pending Verification without auto-confirm or redirect
+  // Mark Admission Payment (Cash / UPI) — records payment ONLY, keeps student in Pending Verification
   const markAdmissionPayment = (stu, mode) => {
     if (!stu) return;
     const collector = role === 'mgr' ? (me?.name || 'Manager') : 'Owner';
@@ -369,7 +377,6 @@ export default function App() {
       if (rc) loadedC = Object.assign(blankCfg(), JSON.parse(rc));
     } catch {}
 
-    // Register device
     const uid = getDevUid();
     const label = getDevLabel();
     const now = Date.now();
@@ -422,7 +429,7 @@ export default function App() {
     setView('auth');
   };
 
-  // Seat occupancy helpers (inactive students do not occupy seats)
+  // Seat occupancy helpers
   const occ = (sh, seatNum) => {
     const match = (x) => String(x.seat) === String(seatNum) && (x.s === sh || /^Full/.test(x.s) || /^Full/.test(sh));
     return (
@@ -504,7 +511,7 @@ export default function App() {
     startSession(u);
   };
 
-  // Automated Email via Supabase Edge Function (`send-library-email`) + Resend
+  // Automated Email via Supabase Edge Function (`send-library-email`) + Resend (Confirmation / Renewal Receipt)
   const sendConfirmReceiptEmail = async (s, autoMode = false) => {
     if (!s || !s.em) return;
     if (autoMode && cfg.emailAuto?.autoOnConfirm === false) return;
@@ -545,6 +552,71 @@ export default function App() {
       setMailStatus(`Auto email failed (${err.message}). Check Supabase Edge Function & RESEND_API_KEY.`);
     }
   };
+
+  // Send Renewal Reminder Email via Resend (used for -2 to +2 day auto window & manual profile button)
+  const sendRenewalReminderEmail = async (s, isAuto = false) => {
+    if (!s || !s.em) return;
+    const d = daysLeft(s.exp);
+    const vt = new Date(s.exp).toLocaleDateString('en-IN');
+    const L = lib || { name: 'Library', addr: '', mob: '', upi: '', pol: '' };
+    const statusLabel =
+      d < 0
+        ? `FEE OVERDUE (${-d} day(s) late — Expired on ${vt})`
+        : d === 0
+        ? `RENEWAL DUE TODAY (${vt})`
+        : `RENEWAL DUE IN ${d} DAY(S) (${vt})`;
+
+    if (!isAuto) setMailStatus(`Sending renewal reminder email to ${s.em}...`);
+    try {
+      const res = await fetch(`${SB_URL}/functions/v1/send-library-email`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${SB_KEY}`,
+        },
+        body: JSON.stringify({
+          to: s.em,
+          studentName: s.n,
+          studentId: s.sid || '-',
+          receiptNo: 'RENEWAL-REMINDER',
+          date: new Date().toLocaleDateString('en-IN'),
+          shift: s.s,
+          seat: s.seat || '-',
+          feePaid: `Due Amount: ${inr(s.fee)}${L.upi ? ` | UPI: ${L.upi}` : ''}`,
+          validTill: statusLabel,
+          libraryName: L.name,
+          libraryAddress: L.addr || '',
+          libraryMobile: L.mob || '',
+          policy: 'Kripya samay par apni library fee jama karke seat renewal kara lein.',
+        }),
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const todayKey = `${s.id}_${new Date().toISOString().slice(0, 10)}`;
+      const nextMap = { ...autoEmailSent, [todayKey]: Date.now() };
+      setAutoEmailSent(nextMap);
+      localStorage.setItem('lm_auto_email_rem_v1', JSON.stringify(nextMap));
+      if (!isAuto) setMailStatus(`Renewal reminder email sent to ${s.em} ✓`);
+    } catch (err) {
+      if (!isAuto) setMailStatus(`Email failed (${err.message}).`);
+    }
+  };
+
+  // Auto-trigger Resend Email for students strictly in [-2, +2] day window once per day
+  useEffect(() => {
+    if (!me || role !== 'admin' || cfg.emailAuto?.autoRenewalRem === false) return;
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const eligible = students.filter((s) => {
+      if (!s || s.st === 'temp' || s.st === 'inactive' || !s.em) return false;
+      const d = daysLeft(s.exp);
+      return d >= -2 && d <= 2;
+    });
+    eligible.forEach((s) => {
+      const key = `${s.id}_${todayStr}`;
+      if (!autoEmailSent[key]) {
+        sendRenewalReminderEmail(s, true);
+      }
+    });
+  }, [me, role, students, cfg.emailAuto?.autoRenewalRem]);
 
   // Next ID generator
   const nextStudentId = (curLib) => {
@@ -1158,9 +1230,13 @@ export default function App() {
     });
   });
 
-  // 2-Day Pre & Post-Expiry Auto WA Candidates (active students only)
-  const autoRemCandidates = students
-    .filter((s) => s && s.st !== 'temp' && s.st !== 'inactive' && s.p && daysLeft(s.exp) <= 2)
+  // Strict [-2, +2] Day Window Auto Candidates (2 days before expiry to 2 days after expiry; >2 days shifts to Manual)
+  const autoWaWindowList = students
+    .filter((s) => s && s.st !== 'temp' && s.st !== 'inactive' && s.p && daysLeft(s.exp) >= -2 && daysLeft(s.exp) <= 2)
+    .sort((a, b) => a.exp - b.exp);
+
+  const autoEmailWindowList = students
+    .filter((s) => s && s.st !== 'temp' && s.st !== 'inactive' && s.em && daysLeft(s.exp) >= -2 && daysLeft(s.exp) <= 2)
     .sort((a, b) => a.exp - b.exp);
 
   const sendAutoRemWa = (s) => {
@@ -1170,7 +1246,7 @@ export default function App() {
       d < 0
         ? `Hello ${s.n}, aapki *${lib?.name || 'Library'}* (Seat ${s.seat || '-'}) ki membership *${-d} din pehle* (${expStr}) expire ho chuki hai. Kripya *${inr(s.fee)}* fee jama karke apna renewal kara lein.${lib?.upi ? `\nUPI ID: ${lib.upi}` : ''}`
         : `Hello ${s.n}, aapki *${lib?.name || 'Library'}* (Seat ${s.seat || '-'}) ki membership ${d === 0 ? '*aaj*' : d === 1 ? '*kal*' : '*2 din baad*'} (${expStr}) expire hone wali hai. Samay par seat banaye rakhne ke liye *${inr(s.fee)}* fee jama karke renewal kara lein.${lib?.upi ? `\nUPI ID: ${lib.upi}` : ''}`;
-    const tag = `${s.id}_${new Date(s.exp).toISOString().slice(0, 10)}_${new Date().toISOString().slice(0, 10)}`;
+    const tag = `${s.id}_${new Date().toISOString().slice(0, 10)}`;
     const nextSent = { ...autoRemSent, [tag]: Date.now() };
     setAutoRemSent(nextSent);
     localStorage.setItem('lm_auto_rem_sent_v1', JSON.stringify(nextSent));
@@ -1195,7 +1271,7 @@ export default function App() {
       return true;
     });
 
-  // Render Subscription Box (Reusable for Account > Subscription & Lock Screen)
+  // Render Subscription Box
   const renderSubscriptionBox = (locked) => {
     const sb = cfg.sub || { plan: 'Not Started', exp: 0, seatsLimit: 50, trialUsed: false };
     const dl = daysLeft(sb.exp);
@@ -1413,16 +1489,106 @@ export default function App() {
       </header>
 
       <main>
-        {/* 1. AUTH SCREEN */}
+        {/* 1. AUTH SCREEN (WITH FORGOT PASSWORD / PIN) */}
         {(!me || view === 'auth') && (
           <div className="card">
-            <b style={{ fontSize: 20 }}>{isSignup ? 'Create library account' : 'Sign in'}</b>
-            <span>Every library has its own account and its own separate data.</span>
-            {!isSignup ? (
+            <b style={{ fontSize: 20 }}>
+              {isForgot ? 'Reset Password / PIN' : isSignup ? 'Create library account' : 'Sign in'}
+            </b>
+            <span>
+              {isForgot
+                ? 'Verify your registered mobile number & library name to set a new password.'
+                : 'Every library has its own account and its own separate data.'}
+            </span>
+
+            {isForgot ? (
+              <div style={{ marginTop: 10 }}>
+                <label>Registered Mobile number *</label>
+                <input
+                  type="tel"
+                  maxLength={10}
+                  value={fgForm.mob}
+                  onChange={(e) => setFgForm({ ...fgForm, mob: e.target.value })}
+                  placeholder="10-digit mobile number"
+                />
+                <label>Library Name * (for Owner verification)</label>
+                <input
+                  value={fgForm.libName}
+                  onChange={(e) => setFgForm({ ...fgForm, libName: e.target.value })}
+                  placeholder="e.g. S R Library"
+                />
+                <label>New Password * (at least 6 characters)</label>
+                <input
+                  type="password"
+                  value={fgForm.newPw}
+                  onChange={(e) => setFgForm({ ...fgForm, newPw: e.target.value })}
+                  placeholder="Enter new password"
+                />
+                <button
+                  className="full g"
+                  onClick={() => {
+                    const m = clean10(fgForm.mob);
+                    if (m.length !== 10) {
+                      setAuthErr('Please enter a valid 10-digit mobile number.');
+                      return;
+                    }
+                    const u = acc.users.find((x) => x.mobile === m);
+                    if (!u) {
+                      setAuthErr('No account found with this mobile number on this device.');
+                      return;
+                    }
+                    if (u.role === 'manager') {
+                      setAuthErr('Manager PIN can only be viewed or changed by your Library Owner (Account → Managers).');
+                      return;
+                    }
+                    const libObj = acc.libs.find((l) => l.id === u.libId);
+                    if (!fgForm.libName.trim() || !libObj || libObj.name.trim().toLowerCase() !== fgForm.libName.trim().toLowerCase()) {
+                      setAuthErr('Library Name does not match our records.');
+                      return;
+                    }
+                    if (fgForm.newPw.length < 6) {
+                      setAuthErr('New password must be at least 6 characters.');
+                      return;
+                    }
+                    const nextUsers = acc.users.map((x) => (x.id === u.id ? { ...x, pw: fgForm.newPw } : x));
+                    saveAcc({ ...acc, users: nextUsers });
+                    setAuthErr('');
+                    setFgForm({ mob: '', libName: '', newPw: '' });
+                    setIsForgot(false);
+                    alert('Password reset successful ✓ Ab naye password se Sign in karein.');
+                  }}
+                >
+                  Update New Password ✓
+                </button>
+                <div style={{ marginTop: 10, textAlign: 'center' }}>
+                  <a
+                    style={{ fontSize: 13, color: '#16a34a', fontWeight: 600, textDecoration: 'none' }}
+                    target="_blank"
+                    rel="noopener"
+                    href={`https://wa.me/91${SUPPORT_MOB}?text=${encodeURIComponent(`Hello, I forgot my Library Manager password for mobile ${fgForm.mob || ''}. Please help.`)}`}
+                  >
+                    💬 Need Help? Contact Support on WhatsApp
+                  </a>
+                </div>
+              </div>
+            ) : !isSignup ? (
               <div style={{ marginTop: 10 }}>
                 <label>Mobile number</label>
                 <input type="tel" maxLength={10} value={authForm.lmb} onChange={(e) => setAuthForm({ ...authForm, lmb: e.target.value })} />
-                <label>Password / PIN</label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <label style={{ margin: 0 }}>Password / PIN</label>
+                  <button
+                    type="button"
+                    style={{ background: 'none', color: 'var(--pr)', fontSize: 13, fontWeight: 600, padding: '2px 0' }}
+                    onClick={() => {
+                      setIsForgot(true);
+                      setAuthErr('');
+                      setFgForm({ mob: authForm.lmb || '', libName: '', newPw: '' });
+                    }}
+                  >
+                    Forgot Password / PIN?
+                  </button>
+                </div>
                 <input type="password" value={authForm.lpw} onChange={(e) => setAuthForm({ ...authForm, lpw: e.target.value })} />
                 <button className="full" onClick={handleLogin}>Sign in</button>
               </div>
@@ -1441,10 +1607,20 @@ export default function App() {
                 <button className="full" onClick={handleSignup}>Create library account</button>
               </div>
             )}
+
             {authErr && <p style={{ color: 'var(--bad)', fontWeight: 600 }}>{authErr}</p>}
-            <button style={{ background: 'none', color: 'var(--pr)', padding: '8px 0' }} onClick={() => { setIsSignup(!isSignup); setAuthErr(''); }}>
-              {isSignup ? 'I already have an account' : 'Create a new library account'}
+
+            <button
+              style={{ background: 'none', color: 'var(--pr)', padding: '8px 0' }}
+              onClick={() => {
+                if (isForgot) setIsForgot(false);
+                else setIsSignup(!isSignup);
+                setAuthErr('');
+              }}
+            >
+              {isForgot ? '‹ Back to Sign in' : isSignup ? 'I already have an account' : 'Create a new library account'}
             </button>
+
             <div style={{ borderTop: '1px dashed var(--bd)', marginTop: 10, paddingTop: 8, textAlign: 'right' }}>
               <button
                 style={{ background: 'none', color: 'var(--mu)', fontSize: 12, padding: '4px 0' }}
@@ -1499,19 +1675,78 @@ export default function App() {
               </span>
             </div>
 
-            {/* 2-Day Pre & Post Expiry Auto WhatsApp Banner */}
+            {/* SEPARATE SECTION 1: AUTO EMAIL RENEWAL REMINDER (-2 TO +2 DAYS VIA RESEND) */}
+            <div className="card" style={{ borderLeft: '5px solid #7c3aed' }}>
+              <div className="row" style={{ alignItems: 'center' }}>
+                <div>
+                  <b style={{ fontSize: 16, margin: 0, color: '#5b21b6' }}>📧 Auto Email Renewal Reminder (Resend)</b>
+                  <span style={{ display: 'block', marginTop: 2 }}>
+                    Window: <b>2 din pehle se 2 din baad tak (-2 to +2d)</b> · Email Due: <b>{autoEmailWindowList.length}</b>
+                    <br /><small>2 din baad auto band hokar Student Profile mein Manual option mein chala jata hai.</small>
+                  </span>
+                </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 4, margin: 0, fontSize: 12, fontWeight: 700 }}>
+                  <input
+                    type="checkbox"
+                    style={{ width: 'auto', margin: 0 }}
+                    checked={cfg.emailAuto?.autoRenewalRem !== false}
+                    onChange={(e) => putCfg({ ...cfg, emailAuto: { ...cfg.emailAuto, autoRenewalRem: e.target.checked } })}
+                  />
+                  Auto ON
+                </label>
+              </div>
+              {mailStatus && <p style={{ fontSize: 12, color: 'var(--ok)', fontWeight: 600, margin: '6px 0 0' }}>{mailStatus}</p>}
+              {autoEmailWindowList.length > 0 ? (
+                <div style={{ marginTop: 8 }}>
+                  {autoEmailWindowList.map((s) => {
+                    const d = daysLeft(s.exp);
+                    const todayKey = `${s.id}_${new Date().toISOString().slice(0, 10)}`;
+                    const sentToday = !!autoEmailSent[todayKey];
+                    return (
+                      <div key={s.id} style={{ borderTop: '1px dashed var(--bd)', padding: '8px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <div style={{ fontSize: 13 }}>
+                          <b style={{ fontSize: 14, display: 'inline', margin: 0 }}>{s.n}</b> · ✉️ {s.em}
+                          <br />
+                          <span style={{ color: 'var(--mu)' }}>
+                            Seat {s.seat || '-'} · Exp: {new Date(s.exp).toLocaleDateString('en-IN')} · {inr(s.fee)}
+                          </span>
+                        </div>
+                        <div style={{ textAlign: 'right' }}>
+                          <span className={`tag ${d < 0 ? 't-bad' : 't-warn'}`}>
+                            {d < 0 ? `${-d}d late` : d === 0 ? 'Exp Today' : `${d}d left`}
+                          </span>
+                          <br />
+                          <button
+                            style={{ marginTop: 4, padding: '5px 10px', fontSize: 12, background: sentToday ? '#16a34a' : '#7c3aed' }}
+                            onClick={() => sendRenewalReminderEmail(s, false)}
+                          >
+                            {sentToday ? 'Auto Sent ✓' : 'Send Mail'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <span style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
+                  Abhi -2 se +2 din window mein koi email-registered student due nahi hai.
+                </span>
+              )}
+            </div>
+
+            {/* SEPARATE SECTION 2: AUTO WHATSAPP RENEWAL REMINDER (-2 TO +2 DAYS) */}
             <div className="card" style={{ borderLeft: '5px solid #25a244' }}>
               <div className="row">
                 <div>
-                  <b style={{ fontSize: 16, margin: 0 }}>⚡ 2-Day Pre &amp; 2-Day Post-Expiry Auto WA</b>
+                  <b style={{ fontSize: 16, margin: 0, color: '#15803d' }}>💬 Auto WhatsApp Renewal Reminder (-2 to +2d)</b>
                   <span style={{ display: 'block', marginTop: 2 }}>
-                    Auto: <b>2 din pehle se expiry ke 2 din baad tak</b> · Due Students: <b>{autoRemCandidates.length}</b>
+                    Window: <b>2 din pehle se expiry ke 2 din baad tak</b> · WA Due: <b>{autoWaWindowList.length}</b>
                   </span>
                 </div>
               </div>
-              {autoRemCandidates.length > 0 ? (
+              {autoWaWindowList.length > 0 ? (
                 <div style={{ marginTop: 8 }}>
-                  {autoRemCandidates.map((s) => {
+                  {autoWaWindowList.map((s) => {
                     const d = daysLeft(s.exp);
                     return (
                       <div key={s.id} style={{ borderTop: '1px dashed var(--bd)', padding: '8px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
@@ -1537,7 +1772,7 @@ export default function App() {
                 </div>
               ) : (
                 <span style={{ display: 'block', marginTop: 6, fontSize: 12 }}>
-                  Abhi expiry window (-2 se +2 din) ya overdue list mein koi student nahi hai.
+                  Abhi -2 se +2 din window mein koi WhatsApp due student nahi hai.
                 </span>
               )}
             </div>
@@ -2384,7 +2619,7 @@ export default function App() {
                 <div className="card" style={{ background: '#e0f2fe' }}>
                   <b style={{ fontSize: 16, color: '#0c4a6e' }}>Manager/Staff Access</b>
                   <span style={{ color: '#075985' }}>
-- Cannot access Dashboard, Subscription, or Admission Verification
+                    • Cannot access Dashboard, Subscription, or Admission Verification
                     <br />• Up to 3 managers
                     <br />• Managers can take student admission &amp; mark Cash/UPI payment received; Main Admin verifies in Admission Requests
                   </span>
@@ -2912,17 +3147,26 @@ export default function App() {
             {/* AUTO EMAIL CONFIG */}
             {subTab === 'emailcfg' && (
               <div className="card">
-                <b style={{ fontSize: 18 }}>✉️ Automatic Receipt Email Setup (Resend + Supabase)</b>
-                <span>Student ka admission confirm ya renewal hote hi Supabase Edge Function (`send-library-email`) ke zariye automatic receipt email chala jayega.</span>
+                <b style={{ fontSize: 18 }}>✉️ Automatic Email Setup (Resend + Supabase)</b>
+                <span>Admission confirm, fee renewal receipt aur -2 se +2 din renewal reminders ke liye automatic Resend email settings:</span>
                 <br /><br />
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--tx)', fontWeight: 600 }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--tx)', fontWeight: 600, marginBottom: 10 }}>
                   <input
                     type="checkbox"
                     style={{ width: 'auto', margin: 0 }}
                     checked={cfg.emailAuto?.autoOnConfirm !== false}
                     onChange={(e) => putCfg({ ...cfg, emailAuto: { ...cfg.emailAuto, autoOnConfirm: e.target.checked } })}
                   />
-                  Auto-send receipt email immediately on admission confirm &amp; renewal
+                  Auto-send receipt email on admission confirm &amp; fee renewal
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--tx)', fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    style={{ width: 'auto', margin: 0 }}
+                    checked={cfg.emailAuto?.autoRenewalRem !== false}
+                    onChange={(e) => putCfg({ ...cfg, emailAuto: { ...cfg.emailAuto, autoRenewalRem: e.target.checked } })}
+                  />
+                  Auto-send renewal reminder email (-2 days before to +2 days after expiry)
                 </label>
               </div>
             )}
@@ -3305,6 +3549,32 @@ export default function App() {
                     </div>
                   </div>
                 )}
+              </div>
+
+              {/* MANUAL RENEWAL REMINDER (EMAIL & WHATSAPP) IN PROFILE */}
+              <div className="sc">
+                <div className="sh">
+                  <span>Manual Renewal Reminder</span>
+                  <span className={`tag ${d < -2 ? 't-bad' : d <= 2 ? 't-warn' : 't-ok'}`}>
+                    {d < -2 ? 'Manual Mode (>2d overdue)' : d <= 2 ? 'Auto Window (-2 to +2d)' : 'Active'}
+                  </span>
+                </div>
+                <span style={{ fontSize: 13, color: 'var(--mu)', display: 'block', marginTop: 4 }}>
+                  Expiry ke 2 din baad auto reminder ruk jata hai — yahan se aap manually WhatsApp ya Email (Resend) bhej sakte hain:
+                </span>
+                <div className="acts" style={{ marginTop: 12 }}>
+                  <button className="ob obg" style={{ background: '#25a244', color: '#fff' }} onClick={() => sendAutoRemWa(s)}>
+                    💬 Manual WhatsApp Reminder
+                  </button>
+                  {s.em ? (
+                    <button className="ob obp" onClick={() => sendRenewalReminderEmail(s, false)}>
+                      ✉️ Manual Email Reminder (Resend)
+                    </button>
+                  ) : (
+                    <span style={{ fontSize: 12, color: '#9a3412' }}>Email ID nahi dali hai (Update Details se add karein)</span>
+                  )}
+                </div>
+                {mailStatus && <p style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600, marginTop: 8 }}>{mailStatus}</p>}
               </div>
 
               {/* STUDENT NOTE */}
