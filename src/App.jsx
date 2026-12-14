@@ -2476,8 +2476,7 @@ export default function App() {
             )}
           </>
         )}
-
-        {/* 8. FULL STUDENT PROFILE VIEW */}
+{/* 8. FULL STUDENT PROFILE VIEW */}
         {me && view === 'sp' && activeSpStudent && (() => {
           const s = activeSpStudent;
           const d = daysLeft(s.exp);
@@ -2489,99 +2488,376 @@ export default function App() {
           const penSum = (s.pens || []).reduce((a, p) => a + p.amt, 0);
           const dueSum = temp || isInactive ? 0 : d < 0 ? Math.ceil(-d / 30) * s.fee : 0;
 
+          const missingFields = [];
+          if (!s.ph) missingFields.push('Student Photo');
+          if (!s.par) missingFields.push('Parent / Guardian Name');
+          if (!s.dob) missingFields.push('Date of Birth');
+          if (!s.a) missingFields.push('Address');
+          if (!s.em) missingFields.push('Email ID');
+          if (!s.idf) missingFields.push('ID Photo (Front)');
+          if (!s.idb) missingFields.push('ID Photo (Back)');
+
+          const calcAge = (dobStr) => {
+            if (!dobStr) return null;
+            const diff = Date.now() - new Date(dobStr).getTime();
+            const yrs = Math.floor(diff / (365.25 * D));
+            return yrs > 0 ? yrs : null;
+          };
+          const ageYrs = calcAge(s.dob);
+
+          const toDateInput = (ts) => {
+            if (!ts) return '';
+            const dt = new Date(ts);
+            if (isNaN(dt.getTime())) return '';
+            return dt.toISOString().slice(0, 10);
+          };
+
+          const openEditDetails = () => {
+            setSpEditForm({
+              n: s.n || '',
+              p: clean10(s.p || ''),
+              em: s.em || '',
+              a: s.a || '',
+              s: s.s || cfg.sh[0]?.n || 'Full-day 12 hours',
+              seat: s.seat || '',
+              lk: s.lk || '',
+              fee: s.fee || 1200,
+              join: toDateInput(s.join || s.exp - 30 * D),
+              exp: toDateInput(s.exp),
+              par: s.par || '',
+              parp: clean10(s.parp || ''),
+              dob: s.dob || '',
+              idt: s.idt || 'Aadhaar',
+              idn: s.idn || '',
+              ph: s.ph || '',
+              idf: s.idf || '',
+              idb: s.idb || '',
+            });
+            setSpEditMode(true);
+          };
+
+          const saveEditDetails = () => {
+            const p10 = clean10(spEditForm.p);
+            if (!spEditForm.n.trim() || p10.length !== 10) {
+              alert('Please enter valid Name and 10-digit WhatsApp number.');
+              return;
+            }
+            if (spEditForm.seat && busy(spEditForm.s, spEditForm.seat, s.id)) {
+              alert('Selected seat is already occupied in this shift.');
+              return;
+            }
+
+            const newJoinTs = spEditForm.join ? new Date(spEditForm.join).getTime() : (s.join || Date.now());
+            const newExpTs = spEditForm.exp ? new Date(spEditForm.exp).getTime() : s.exp;
+
+            if ((s.lk || '') !== (spEditForm.lk || '')) {
+              const nextLk = (cfg.lk || []).map((l) => {
+                if (l.no === s.lk) return { ...l, sid: 0 };
+                if (l.no === spEditForm.lk) return { ...l, sid: s.id };
+                return l;
+              });
+              putCfg({ ...cfg, lk: nextLk });
+            }
+
+            const next = students.map((x) =>
+              x.id === s.id
+                ? {
+                    ...x,
+                    n: spEditForm.n.trim(),
+                    p: '91' + p10,
+                    em: spEditForm.em.trim(),
+                    a: spEditForm.a.trim(),
+                    s: spEditForm.s,
+                    seat: spEditForm.seat,
+                    lk: spEditForm.lk,
+                    fee: Number(spEditForm.fee) || x.fee,
+                    join: newJoinTs,
+                    exp: newExpTs,
+                    par: spEditForm.par.trim(),
+                    parp: spEditForm.parp ? toWa91(spEditForm.parp) : '',
+                    dob: spEditForm.dob,
+                    idt: spEditForm.idt,
+                    idn: spEditForm.idn.trim(),
+                    ph: spEditForm.ph,
+                    idf: spEditForm.idf,
+                    idb: spEditForm.idb,
+                  }
+                : x
+            );
+            putStudents(next);
+            setSpEditMode(false);
+            setStatusMsg('Student ki saari details update ho gayi hain ✓');
+          };
+
+          const sendStudentForm = () => {
+            const formPayload = JSON.stringify(
+              {
+                app: 'library-manager-form',
+                sid: s.sid || '',
+                n: s.n,
+                p: s.p,
+                par: s.par || '',
+                parp: s.parp || '',
+                dob: s.dob || '',
+                a: s.a || '',
+                idt: s.idt || 'Aadhaar',
+                idf: '',
+                idb: '',
+                ph: '',
+              },
+              null,
+              2
+            );
+            const blob = new Blob([formPayload], { type: 'application/json' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `Student-Form-${s.sid || s.n}.json`;
+            a.click();
+
+            const waText = `Hello ${s.n}, *${lib?.name || 'Library'}* mein aapka admission record update karne ke liye kripya yeh details bhej dein:\n1. Parent/Guardian Name:\n2. Date of Birth (DOB):\n3. Full Address:\n4. ID Proof (Front & Back photo):\n5. Passport Size Photo:\n(Student ID: ${s.sid || '-'})`;
+            window.open(`https://wa.me/${toWa91(s.p)}?text=${encodeURIComponent(waText)}`, '_blank');
+          };
+
           return (
             <>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '4px 0 12px' }}>
-                <button onClick={() => setView('list')} style={{ background: '#a65a66' }}>‹ Back</button>
-                <div style={{ fontSize: 20, fontWeight: 700 }}>{lib?.name || 'Student Details'}</div>
+                <button onClick={() => { setSpEditMode(false); setView('list'); }} style={{ background: '#a65a66' }}>‹ Back</button>
+                <div style={{ fontSize: 20, fontWeight: 700 }}>Student Details</div>
               </div>
 
+              {statusMsg && (
+                <div className="spb" style={{ background: '#dcfce7', color: '#166534', fontSize: 14, marginBottom: 10 }}>
+                  {statusMsg}
+                </div>
+              )}
+
               <div className="sc">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   {s.ph ? (
-                    <img src={s.ph} alt="" style={{ width: 64, height: 64, borderRadius: '50%', objectFit: 'cover' }} />
+                    <img src={s.ph} alt="" style={{ width: 58, height: 58, borderRadius: '50%', objectFit: 'cover' }} />
                   ) : (
-                    <div style={{ width: 64, height: 64, borderRadius: '50%', background: isInactive ? '#64748b' : '#2563eb', color: '#fff', fontWeight: 700, fontSize: 22, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      {s.n.charAt(0).toUpperCase()}
+                    <div style={{ width: 58, height: 58, borderRadius: '50%', background: isInactive ? '#64748b' : '#0284c7', color: '#fff', fontWeight: 700, fontSize: 20, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      {s.n.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase()}
                     </div>
                   )}
-                  <div style={{ flex: 1, fontSize: 21, fontWeight: 700 }}>{s.n}</div>
-                  <button
-                    onClick={() => toggleStudentActive(s)}
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontSize: 20, fontWeight: 700 }}>{s.n}</div>
+                    <small style={{ color: 'var(--mu)' }}>ID: {s.sid || '-'} {s.lk ? `· Locker #${s.lk}` : ''}</small>
+                  </div>
+
+                  <select
+                    value={isInactive ? 'inactive' : temp ? 'temp' : 'ok'}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === 'inactive' && !isInactive) {
+                        toggleStudentActive(s);
+                      } else if (val === 'ok' && isInactive) {
+                        toggleStudentActive(s);
+                      } else {
+                        putStudents(students.map((x) => (x.id === s.id ? { ...x, st: val } : x)));
+                      }
+                    }}
                     style={{
-                      background: isInactive ? '#f1f5f9' : '#dcfce7',
+                      width: 'auto',
+                      margin: 0,
                       border: `1.5px solid ${col}`,
                       color: col,
+                      background: late ? '#fef2f2' : isInactive ? '#f1f5f9' : '#f0fdf4',
                       borderRadius: 99,
                       padding: '6px 12px',
                       fontWeight: 700,
                       fontSize: 13,
                       cursor: 'pointer',
                     }}
-                    title="Tap to toggle Active / Inactive"
                   >
-                    ● {lab} ⇄
-                  </button>
+                    <option value="ok">{late ? `! Expired (${lab})` : '● Active'}</option>
+                    <option value="inactive">⏸ Inactive</option>
+                    {temp && <option value="temp">⏳ Pending</option>}
+                  </select>
                 </div>
 
-                {/* Active / Deactive Toggle Bar */}
-                <div
-                  style={{
-                    marginTop: 12,
-                    padding: '10px 12px',
-                    borderRadius: 12,
-                    background: isInactive ? '#f1f5f9' : '#f0fdf4',
-                    border: `1px solid ${isInactive ? '#cbd5e1' : '#bbf7d0'}`,
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 10,
-                  }}
-                >
-                  <div style={{ fontSize: 13 }}>
-                    <b style={{ display: 'block', fontSize: 14, color: isInactive ? '#334155' : '#166534' }}>
-                      {isInactive ? 'Student is Inactive (Seat Released)' : 'Student is Active'}
-                    </b>
-                    <span style={{ color: 'var(--mu)' }}>
-                      {isInactive ? 'Wapas active karne ke liye toggle dabayein' : 'Deactive karne par seat khali ho jayegi'}
-                    </span>
-                  </div>
-                  <button
-                    style={{
-                      background: isInactive ? '#16a34a' : '#dc2626',
-                      padding: '8px 14px',
-                      fontSize: 13,
-                      whiteSpace: 'nowrap',
-                    }}
-                    onClick={() => toggleStudentActive(s)}
-                  >
-                    {isInactive ? 'Activate Student' : 'Deactivate Student'}
-                  </button>
-                </div>
-
-                <div className="ir" style={{ justifyContent: 'space-between' }}>
+                <div className="ir" style={{ justifyContent: 'space-between', marginTop: 12 }}>
                   <div>
                     ⏱ <b style={{ fontWeight: 600 }}>{s.s}</b>
                     <div style={{ marginLeft: 26, color: 'var(--mu)', fontSize: 14 }}>{rup(s.fee)}/-</div>
                   </div>
-                  <div style={{ border: '1.5px solid var(--bd)', borderRadius: 99, padding: '6px 14px', fontWeight: 600 }}>
+                  <div style={{ border: '1.5px solid var(--bd)', borderRadius: 99, padding: '6px 14px', fontWeight: 600, background: '#f8fafc' }}>
                     💺 {s.seat || (isInactive && s.prevSeat ? `Was ${s.prevSeat}` : '-')}
                   </div>
                 </div>
 
                 <div className="ir" style={{ justifyContent: 'space-between' }}>
-                  <span>✅ {fd(s.join || s.exp - 30 * D)}</span>
-                  <span>🔄 {fd(s.exp)} <small style={{ color: 'var(--mu)' }}>({late ? `${-d} days ago` : `in ${d} days`})</small></span>
+                  <span>✅ Joined: {fd(s.join || s.exp - 30 * D)}</span>
+                  <span>🔄 Exp: {fd(s.exp)} <small style={{ color: 'var(--mu)' }}>({late ? `${-d}d ago` : `in ${d}d`})</small></span>
                 </div>
                 <div className="ir" style={{ justifyContent: 'space-between' }}>
-                  <span>👨‍👧 {s.par || '—'}</span>
-                  <span>🪪 {s.idt || '—'}</span>
+                  <span>👨‍👧 {s.par || '—'} {s.parp ? `(${s.parp})` : ''}</span>
+                  <span>🪪 {s.idt || 'ID'}: {s.idn || '—'}</span>
+                </div>
+                <div className="ir" style={{ justifyContent: 'space-between' }}>
+                  <span>🙂 Age: {ageYrs ? `${ageYrs} years` : '—'}</span>
+                  <span>📅 DOB: {s.dob ? new Date(s.dob).toLocaleDateString('en-IN') : '—'}</span>
                 </div>
                 <div className="ir"><span>📍 {s.a || '—'}</span></div>
                 <div className="ir"><span>📞 {s.p} {s.em && `· ✉️ ${s.em}`}</span></div>
-              </div>
 
-              {/* STUDENT NOTE */}
+                {(s.idf || s.idb) && (
+                  <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                    {s.idf && <img src={s.idf} alt="ID Front" style={{ width: '48%', borderRadius: 10, border: '1px solid var(--bd)' }} />}
+                    {s.idb && <img src={s.idb} alt="ID Back" style={{ width: '48%', borderRadius: 10, border: '1px solid var(--bd)' }} />}
+                  </div>
+                )}
+
+                {missingFields.length > 0 && (
+                  <div
+                    onClick={() => setSpMissingOpen(!spMissingOpen)}
+                    style={{
+                      marginTop: 12,
+                      padding: '12px 14px',
+                      borderRadius: 14,
+                      background: '#fff7ed',
+                      border: '1px solid #fed7aa',
+                      color: '#9a3412',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 700, fontSize: 14 }}>
+                      <span>⚠️ Student Info Missing ({missingFields.length})</span>
+                      <span>{spMissingOpen ? '▲' : '▼'}</span>
+                    </div>
+                    {spMissingOpen && (
+                      <div style={{ marginTop: 8, fontSize: 13, color: '#7c2d12', lineHeight: 1.6 }}>
+                        Missing: {missingFields.join(', ')}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 14 }}>
+                  <button
+                    onClick={() => (spEditMode ? setSpEditMode(false) : openEditDetails())}
+                    style={{
+                      background: spEditMode ? '#e0f2fe' : '#fff',
+                      color: '#0284c7',
+                      border: '1.5px solid #cbd5e1',
+                      borderRadius: 99,
+                      padding: '10px 12px',
+                      fontWeight: 700,
+                      fontSize: 14,
+                    }}
+                  >
+                    ✎ {spEditMode ? 'Close Edit' : 'Update Details'}
+                  </button>
+                  <button
+                    onClick={sendStudentForm}
+                    style={{
+                      background: '#fff',
+                      color: '#d97706',
+                      border: '1.5px solid #cbd5e1',
+                      borderRadius: 99,
+                      padding: '10px 12px',
+                      fontWeight: 700,
+                      fontSize: 14,
+                    }}
+                  >
+                    👑 Send Form ➤
+                  </button>
+                </div>
+
+                {spEditMode && (
+                  <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px dashed var(--bd)' }}>
+                    <b style={{ fontSize: 17, display: 'block', marginBottom: 10, color: '#0f172a' }}>
+                      Update Complete Student Details
+                    </b>
+
+                    <label>Student Name *</label>
+                    <input value={spEditForm.n} onChange={(e) => setSpEditForm({ ...spEditForm, n: e.target.value })} />
+
+                    <label>WhatsApp Number (10 digits) *</label>
+                    <input type="tel" maxLength={10} value={spEditForm.p} onChange={(e) => setSpEditForm({ ...spEditForm, p: e.target.value })} />
+
+                    <label>Email ID</label>
+                    <input type="email" value={spEditForm.em} onChange={(e) => setSpEditForm({ ...spEditForm, em: e.target.value })} />
+
+                    <label>Shift</label>
+                    <select
+                      value={spEditForm.s}
+                      onChange={(e) => {
+                        const shObj = cfg.sh.find((x) => x.n === e.target.value);
+                        setSpEditForm({ ...spEditForm, s: e.target.value, fee: shObj ? shObj.f : spEditForm.fee });
+                      }}
+                    >
+                      {cfg.sh.map((x) => <option key={x.n} value={x.n}>{x.n} (₹{x.f})</option>)}
+                    </select>
+
+                    <label>Seat Number (Current + Free Seats)</label>
+                    <select value={spEditForm.seat} onChange={(e) => setSpEditForm({ ...spEditForm, seat: e.target.value })}>
+                      <option value="">No seat</option>
+                      {Array.from({ length: cfg.seats || 30 }, (_, i) => i + 1)
+                        .filter((i) => String(i) === String(s.seat) || !busy(spEditForm.s, i, s.id))
+                        .map((i) => <option key={i} value={String(i)}>Seat {i}</option>)}
+                    </select>
+
+                    <label>Locker Number</label>
+                    <select value={spEditForm.lk} onChange={(e) => setSpEditForm({ ...spEditForm, lk: e.target.value })}>
+                      <option value="">No locker</option>
+                      {(cfg.lk || [])
+                        .filter((l) => !l.sid || l.sid === s.id)
+                        .map((l) => <option key={l.no} value={l.no}>Locker #{l.no}</option>)}
+                    </select>
+
+                    <label>Monthly Fee (₹) *</label>
+                    <input type="number" value={spEditForm.fee} onChange={(e) => setSpEditForm({ ...spEditForm, fee: e.target.value })} />
+
+                    <label>Admission / Joining Date</label>
+                    <input type="date" value={spEditForm.join} onChange={(e) => setSpEditForm({ ...spEditForm, join: e.target.value })} />
+
+                    <label>Valid Till / Fee Expiry Date</label>
+                    <input type="date" value={spEditForm.exp} onChange={(e) => setSpEditForm({ ...spEditForm, exp: e.target.value })} />
+
+                    <label>Parent / Guardian Name</label>
+                    <input value={spEditForm.par} onChange={(e) => setSpEditForm({ ...spEditForm, par: e.target.value })} />
+
+                    <label>Parent Mobile (10 digits)</label>
+                    <input type="tel" maxLength={10} value={spEditForm.parp} onChange={(e) => setSpEditForm({ ...spEditForm, parp: e.target.value })} />
+
+                    <label>Date of Birth (DOB)</label>
+                    <input type="date" value={spEditForm.dob} onChange={(e) => setSpEditForm({ ...spEditForm, dob: e.target.value })} />
+
+                    <label>ID Type</label>
+                    <select value={spEditForm.idt} onChange={(e) => setSpEditForm({ ...spEditForm, idt: e.target.value })}>
+                      <option>Aadhaar</option>
+                      <option>Voter ID</option>
+                      <option>Driving Licence</option>
+                      <option>College / School ID</option>
+                    </select>
+
+                    <label>ID Number</label>
+                    <input value={spEditForm.idn} onChange={(e) => setSpEditForm({ ...spEditForm, idn: e.target.value })} />
+
+                    <label>Full Address</label>
+                    <input value={spEditForm.a} onChange={(e) => setSpEditForm({ ...spEditForm, a: e.target.value })} />
+
+                    <label>Student Photo</label>
+                    <input type="file" accept="image/*" onChange={async (e) => e.target.files?.[0] && setSpEditForm({ ...spEditForm, ph: await imgFit(e.target.files[0], 240) })} />
+                    {spEditForm.ph && <img src={spEditForm.ph} className="pv" alt="Student" />}
+
+                    <label>ID Photo - Front</label>
+                    <input type="file" accept="image/*" onChange={async (e) => e.target.files?.[0] && setSpEditForm({ ...spEditForm, idf: await imgFit(e.target.files[0], 480) })} />
+                    {spEditForm.idf && <img src={spEditForm.idf} className="pv" alt="ID Front" />}
+
+                    <label>ID Photo - Back</label>
+                    <input type="file" accept="image/*" onChange={async (e) => e.target.files?.[0] && setSpEditForm({ ...spEditForm, idb: await imgFit(e.target.files[0], 480) })} />
+                    {spEditForm.idb && <img src={spEditForm.idb} className="pv" alt="ID Back" />}
+
+                    <div className="acts" style={{ marginTop: 12 }}>
+                      <button className="g" onClick={saveEditDetails}>Save All Changes ✓</button>
+                      <button className="o" onClick={() => setSpEditMode(false)}>Cancel</button>
+                    </div>
+                  </div>
+                )}
+              </div>
+           {/* STUDENT NOTE */}
               <div className="sc">
                 <div className="sh">Student Note</div>
                 <textarea
