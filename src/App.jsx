@@ -265,6 +265,26 @@ export default function App() {
     }
   };
 
+  // Mark Admission Payment (Cash / UPI) — records payment ONLY, keeps student in Pending Verification without auto-confirm or redirect
+  const markAdmissionPayment = (stu, mode) => {
+    if (!stu) return;
+    const collector = role === 'mgr' ? (me?.name || 'Manager') : 'Owner';
+    const next = students.map((x) =>
+      x.id === stu.id
+        ? {
+            ...x,
+            st: 'temp',
+            payMode: mode,
+            payCollectedBy: collector,
+            payCollectedAt: Date.now(),
+            rcv: { mode, by: collector, at: Date.now() },
+          }
+        : x
+    );
+    putStudents(next);
+    setStatusMsg(`${mode} payment received ✓ — Main Admin verification ke liye save ho gaya hai.`);
+  };
+
   // Toggle Student Active / Inactive
   const toggleStudentActive = (stu) => {
     if (!stu) return;
@@ -564,6 +584,7 @@ export default function App() {
       fee: cfg.sh[0]?.f || 1200, jd: new Date().toISOString().slice(0, 10),
       par: '', parp: '', dob: '', idt: 'Aadhaar', ph: '', idf: '', idb: '',
     });
+    setStatusMsg('');
     setPayId(nid);
     setIcMode(false);
     setView('pay');
@@ -1287,7 +1308,7 @@ export default function App() {
           </>
         )}
 
-        {/* 3. DASHBOARD VIEW */}
+        {/* 3. DASHBOARD VIEW (MAIN ADMIN ONLY) */}
         {me && view === 'dash' && role === 'admin' && (
           <>
             {/* Backup Banner */}
@@ -1424,6 +1445,7 @@ export default function App() {
                         <b style={{ fontSize: 16, margin: 0 }}>{s.n}</b>
                         <span>
                           {s.sid || '-'} · {s.s} · Seat {s.seat || '-'}
+                          {s.st === 'temp' && s.payMode ? ` · Paid (${s.payMode})` : ''}
                         </span>
                       </div>
                       {s.st === 'inactive' ? (
@@ -1519,6 +1541,7 @@ export default function App() {
                       <span>
                         ID {s.sid || '-'} · Seat {s.seat || '-'} · {s.s}
                         <br />📞 {s.p}
+                        {s.st === 'temp' && s.payMode ? ` · 💳 ${s.payMode} received` : ''}
                       </span>
                     </div>
                     <div style={{ textAlign: 'right' }}>
@@ -1547,11 +1570,16 @@ export default function App() {
                       {isInactive ? 'Activate ✓' : 'Deactive'}
                     </button>
                     {s.st === 'temp' ? (
-                      role === 'mgr' ? (
-                        <button onClick={() => { setPayId(s.id); setIcMode(false); setView('pay'); }}>View</button>
-                      ) : (
-                        <button className="g" onClick={() => { setSubTab('req'); setView('sub'); }}>Verify in Requests</button>
-                      )
+                      <>
+                        <button onClick={() => { setStatusMsg(''); setPayId(s.id); setIcMode(false); setView('pay'); }}>
+                          {s.payMode ? `QR / Payment (${s.payMode})` : 'Collect Payment'}
+                        </button>
+                        {role === 'admin' && (
+                          <button className="g" onClick={() => { setSubTab('req'); setView('sub'); }}>
+                            Verify in Requests
+                          </button>
+                        )}
+                      </>
                     ) : !isInactive ? (
                       <>
                         <button
@@ -1598,7 +1626,7 @@ export default function App() {
                       <br />Parent: {s.par || '-'} {s.parp || ''}
                       <br />DOB: {s.dob || '-'}
                       <br />ID: {s.idt || '-'}
-                      <br />Payments: {s.paid?.length ? s.paid.map((p) => `${inr(p.amt)} ${p.mode || ''} ${new Date(p.d).toLocaleDateString('en-IN')}`).join(', ') : 'none yet'}
+                      <br />Payments: {s.paid?.length ? s.paid.map((p) => `${inr(p.amt)} ${p.mode || ''} ${new Date(p.d).toLocaleDateString('en-IN')}`).join(', ') : s.payMode ? `${s.payMode} received (Pending Admin Verify)` : 'none yet'}
                       <br />Locker: {s.lk || '-'}
                       <br />Valid till: {new Date(s.exp).toLocaleDateString('en-IN')}
                     </div>
@@ -1618,8 +1646,8 @@ export default function App() {
         {me && view === 'add' && (
           <div className="card">
             <h2 style={{ fontSize: 22, fontWeight: 800, margin: '0 0 12px', color: 'var(--tx)', borderBottom: '2px solid var(--bd)', paddingBottom: 8 }}>
-  Student Admission Details
-</h2>
+              Student Admission Details
+            </h2>
             {addErr && (
               <div className="spb" style={{ background: '#fee2e2', color: '#991b1b', fontSize: 14 }}>
                 {addErr}
@@ -1710,13 +1738,15 @@ export default function App() {
             {role === 'mgr' ? (
               <div className="card" style={{ background: '#fef3c7' }}>
                 <b style={{ fontSize: 16, color: '#78350f' }}>Signed in as manager: {me.name}</b>
-                <span style={{ color: '#92400e', display: 'block', marginBottom: 8 }}>Dashboard and Subscription are disabled.</span>
+                <span style={{ color: '#92400e', display: 'block', marginBottom: 8 }}>
+                  Dashboard, Subscription, and Admission Verification are only available to the Main Admin.
+                </span>
                 <button onClick={logout} style={{ background: '#dc2626' }}>Sign out</button>
               </div>
             ) : (
               <>
                 <SectionHeading title="ACCOUNT" color="#5b21b6" />
-                <MenuItem title="Profile" desc="Library Name, Mobile No, UPI, Logo" color="#7c3aed" onClick={() => setView('setup')} />
+                <MenuItem title="Profile" desc="Library Name, Mobile No, UPI, Payment QR, Logo" color="#7c3aed" onClick={() => setView('setup')} />
                 <MenuItem
                   title="WhatsApp"
                   desc={lib?.wa?.num ? `Connected · +91 ${lib.wa.num}` : 'Connect your library WhatsApp number'}
@@ -1741,17 +1771,17 @@ export default function App() {
             <MenuItem title="Shifts" desc="Manage time slots for students" color="#3b82f6" onClick={() => { setSubTab('shift'); setView('sub'); }} />
             <MenuItem title="Lockers" desc="Manage lockers for students" color="#a65a66" onClick={() => { setSubTab('lock'); setView('sub'); }} />
             <MenuItem title="Packages" desc="Manage packages for students" color="#f97316" onClick={() => { setSubTab('pk'); setView('sub'); }} />
-            {role !== 'mgr' && (
+            {role === 'admin' && (
               <MenuItem title="Managers" desc="Manage receptionists or managers" color="#9333ea" onClick={() => { setSubTab('mgr'); setView('sub'); }} />
             )}
             <MenuItem title="Library Expenses" desc="Electricity, rent, cleaning and other expenses" color="#ef4444" onClick={() => { setSubTab('exp'); setView('sub'); }} />
             <MenuItem title="LoggedIn Devices" desc="View active sessions & sign out devices" color="#a65a66" onClick={() => { setSubTab('dev'); setView('sub'); }} />
 
             <SectionHeading title="STUDENT MANAGEMENT" color="#15803d" />
-            {role !== 'mgr' && (
+            {role === 'admin' && (
               <MenuItem
-                title="Admission Requests"
-                desc={`${students.filter((s) => s.st === 'temp').length} waiting for your verification`}
+                title="Admission Requests (Verification)"
+                desc={`${students.filter((s) => s.st === 'temp').length} waiting for Main Admin verification`}
                 color="#dc2626"
                 onClick={() => { setSubTab('req'); setView('sub'); }}
               />
@@ -1785,7 +1815,7 @@ export default function App() {
               ‹ Account
             </button>
 
-            {subTab === 'subs' && renderSubscriptionBox(false)}
+            {subTab === 'subs' && role === 'admin' && renderSubscriptionBox(false)}
 
             {/* SHIFTS */}
             {subTab === 'shift' && (
@@ -1972,14 +2002,14 @@ export default function App() {
             )}
 
             {/* MANAGERS */}
-            {subTab === 'mgr' && (
+            {subTab === 'mgr' && role === 'admin' && (
               <>
                 <div className="card" style={{ background: '#e0f2fe' }}>
                   <b style={{ fontSize: 16, color: '#0c4a6e' }}>Manager/Staff Access</b>
                   <span style={{ color: '#075985' }}>
-                    • Cannot access Dashboard or Subscription
+                    • Cannot access Dashboard, Subscription, or Admission Verification
                     <br />• Up to 3 managers
-                    <br />• Admissions taken by managers wait for your verification (Admission Requests)
+                    <br />• Managers can take student admission &amp; mark Cash/UPI payment received; Main Admin verifies in Admission Requests
                   </span>
                 </div>
                 <div className="card">
@@ -2112,28 +2142,62 @@ export default function App() {
               </>
             )}
 
-            {/* ADMISSION REQUESTS */}
-            {subTab === 'req' && (() => {
+            {/* ADMISSION REQUESTS (VERIFICATION — MAIN ADMIN ONLY) */}
+            {subTab === 'req' && role === 'admin' && (() => {
               const rq = students.filter((s) => s.st === 'temp');
               return (
                 <>
-                  <div className="card" style={{ background: '#fef3c7' }}>
-                    <b style={{ fontSize: 16, color: '#78350f' }}>Admission Requests: {rq.length}</b>
-                    <span style={{ color: '#92400e' }}>Check that the fee has been received, then verify.</span>
+                  <div className="card" style={{ background: '#fef3c7', border: '1.5px solid #fde68a' }}>
+                    <b style={{ fontSize: 17, color: '#78350f' }}>Admission Requests (Verification): {rq.length}</b>
+                    <span style={{ color: '#92400e' }}>
+                      Check complete admission &amp; payment details below, then verify to activate the student.
+                    </span>
                   </div>
                   {rq.map((s) => (
-                    <div key={s.id} className="card">
-                      <div className="row">
-                        <div>
-                          <b style={{ fontSize: 17 }}>{s.n}</b>
-                          <span>
-                            {s.sid || '-'} · {s.s} · Seat {s.seat || '-'}
-                            <br />{s.p}
+                    <div key={s.id} className="card" style={{ border: '1px solid #fde68a' }}>
+                      <div className="row" style={{ alignItems: 'center' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          {s.ph && (
+                            <img src={s.ph} alt="" style={{ width: 46, height: 46, borderRadius: '50%', objectFit: 'cover' }} />
+                          )}
+                          <div>
+                            <b style={{ fontSize: 18, margin: 0 }}>{s.n}</b>
+                            <span>ID: {s.sid || '-'} · Added by: {s.by || 'Owner'}</span>
+                          </div>
+                        </div>
+                        <div style={{ textAlign: 'right' }}>
+                          <b style={{ fontSize: 18, color: '#0f172a' }}>{inr(s.fee)}</b>
+                          <span
+                            className={`tag ${s.payMode ? 't-ok' : 't-bad'}`}
+                            style={{ display: 'inline-block', marginTop: 4 }}
+                          >
+                            {s.payMode
+                              ? `Paid: ${s.payMode} (${s.payCollectedBy || 'Staff'})`
+                              : 'Payment Not Marked'}
                           </span>
                         </div>
-                        <b style={{ fontSize: 18 }}>{inr(s.fee)}</b>
                       </div>
-                      <div className="acts">
+
+                      <div style={{ marginTop: 10, padding: 10, background: '#f8fafc', borderRadius: 12, fontSize: 13, color: '#334155', lineHeight: 1.65 }}>
+                        <div><b>Shift:</b> {s.s} · <b>Seat:</b> {s.seat || 'Not assigned'}</div>
+                        <div><b>Joining Date:</b> {fd(s.join || s.at || Date.now())} · <b>Valid Till (after verify):</b> {fd(Date.now() + 30 * D)}</div>
+                        <div><b>WhatsApp:</b> {s.p} {s.em ? `· Email: ${s.em}` : ''}</div>
+                        <div><b>Parent/Guardian:</b> {s.par || '—'} {s.parp ? `(${s.parp})` : ''}</div>
+                        <div><b>DOB:</b> {s.dob || '—'} · <b>ID:</b> {s.idt || 'Aadhaar'} {s.idn ? `(${s.idn})` : ''}</div>
+                        <div><b>Address:</b> {s.a || '—'}</div>
+                        {s.payCollectedAt && (
+                          <div><b>Payment Marked At:</b> {new Date(s.payCollectedAt).toLocaleString('en-IN')}</div>
+                        )}
+                      </div>
+
+                      {(s.idf || s.idb) && (
+                        <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                          {s.idf && <img src={s.idf} alt="ID Front" style={{ width: '48%', borderRadius: 10, border: '1px solid var(--bd)' }} />}
+                          {s.idb && <img src={s.idb} alt="ID Back" style={{ width: '48%', borderRadius: 10, border: '1px solid var(--bd)' }} />}
+                        </div>
+                      )}
+
+                      <div className="acts" style={{ marginTop: 12 }}>
                         <button
                           className="g"
                           onClick={() => {
@@ -2141,7 +2205,7 @@ export default function App() {
                               ...s,
                               st: 'ok',
                               exp: Date.now() + 30 * D,
-                              paid: [...(s.paid || []), { d: Date.now(), amt: s.fee, mode: s.rcv?.mode || 'Cash' }],
+                              paid: [...(s.paid || []), { d: Date.now(), amt: s.fee, mode: s.payMode || s.rcv?.mode || 'Cash' }],
                             };
                             putStudents(students.map((x) => (x.id === s.id ? updated : x)));
                             sendConfirmReceiptEmail(updated, true);
@@ -2152,7 +2216,15 @@ export default function App() {
                         >
                           Verify &amp; Confirm ✓
                         </button>
-                        <button className="o" onClick={() => putStudents(students.filter((x) => x.id !== s.id))}>
+                        <button
+                          className="o"
+                          style={{ color: '#dc2626', borderColor: '#fca5a5' }}
+                          onClick={() => {
+                            if (window.confirm(`Decline and remove admission request for ${s.n}?`)) {
+                              putStudents(students.filter((x) => x.id !== s.id));
+                            }
+                          }}
+                        >
                           Decline
                         </button>
                       </div>
@@ -2479,7 +2551,8 @@ export default function App() {
             )}
           </>
         )}
-{/* 8. FULL STUDENT PROFILE VIEW */}
+
+        {/* 8. FULL STUDENT PROFILE VIEW */}
         {me && view === 'sp' && activeSpStudent && (() => {
           const s = activeSpStudent;
           const d = daysLeft(s.exp);
@@ -2656,6 +2729,8 @@ export default function App() {
                         toggleStudentActive(s);
                       } else if (val === 'ok' && isInactive) {
                         toggleStudentActive(s);
+                      } else if (val === 'ok' && temp && role !== 'admin') {
+                        alert('Sirf Main Admin hi Pending student ko Active/Verify kar sakte hain.');
                       } else {
                         putStudents(students.map((x) => (x.id === s.id ? { ...x, st: val } : x)));
                       }
@@ -2860,7 +2935,8 @@ export default function App() {
                   </div>
                 )}
               </div>
-           {/* STUDENT NOTE */}
+
+              {/* STUDENT NOTE */}
               <div className="sc">
                 <div className="sh">Student Note</div>
                 <textarea
@@ -2991,7 +3067,7 @@ export default function App() {
           );
         })()}
 
-        {/* 9. RECEIPT / PENDING VERIFICATION / ID CARD VIEW */}
+        {/* 9. RECEIPT / PENDING QR PAYMENT / ID CARD VIEW */}
         {me && view === 'pay' && payId && (() => {
           const s = students.find((x) => x.id === payId);
           if (!s) return null;
@@ -3007,37 +3083,68 @@ export default function App() {
                 <>
                   <div className="card">
                     <span className="tag t-warn">Pending verification</span>
-                    <b style={{ fontSize: 20, marginTop: 10 }}>{s.n}</b>
+                    <b style={{ fontSize: 22, marginTop: 8 }}>{s.n}</b>
                     <span>ID {s.sid || '-'} · Seat {s.seat || '-'} · {s.s}</span>
                   </div>
-                  <div className="card">
-                    <span>Fee for this shift</span>
-                    <b style={{ fontSize: 32 }}>{inr(s.fee)}</b>
-                    {lib?.qr && (
-                      <div style={{ textAlign: 'center', margin: '10px 0' }}>
-                        <img alt="Payment QR" src={lib.qr} style={{ maxWidth: 240, width: '100%', borderRadius: 12 }} />
+
+                  <div className="card" style={{ textAlign: 'center' }}>
+                    <span style={{ display: 'block', textAlign: 'left' }}>Fee for this shift</span>
+                    <b style={{ fontSize: 32, textAlign: 'left', margin: '4px 0 12px' }}>{inr(s.fee)}</b>
+
+                    {lib?.qr ? (
+                      <img
+                        alt="Library Payment QR"
+                        src={lib.qr}
+                        style={{ maxWidth: 260, width: '100%', borderRadius: 14, border: '1px solid var(--bd)', margin: '0 auto 10px', display: 'block' }}
+                      />
+                    ) : (
+                      <div style={{ padding: 14, background: '#f8fafc', borderRadius: 12, fontSize: 13, color: 'var(--mu)', marginBottom: 10 }}>
+                        Library QR not uploaded yet (Account → Profile mein Library QR upload karein)
                       </div>
                     )}
-                    <span>This admission is in Admission Requests until the owner verifies payment.</span>
-                    {role !== 'mgr' && (
-                      <div className="acts">
-                        <button
-                          className="g"
-                          onClick={() => {
-                            const updated = {
-                              ...s,
-                              st: 'ok',
-                              exp: Date.now() + 30 * D,
-                              paid: [...(s.paid || []), { d: Date.now(), amt: s.fee, mode: 'Cash' }],
-                            };
-                            putStudents(students.map((x) => (x.id === s.id ? updated : x)));
-                            sendConfirmReceiptEmail(updated, true);
-                          }}
-                        >
-                          Verify &amp; Confirm Payment ✓
-                        </button>
+
+                    <div style={{ color: '#a65a66', fontWeight: 700, fontSize: 15, margin: '8px 0' }}>
+                      Scan to pay {inr(s.fee)} {lib?.upi ? `· UPI: ${lib.upi}` : ''}
+                    </div>
+
+                    <p style={{ fontSize: 13, color: '#9a3412', lineHeight: 1.5, textAlign: 'left', margin: '8px 0 14px' }}>
+                      This admission is now in Admission Requests. It stays pending in the students list until the Main Admin verifies the payment.
+                    </p>
+
+                    {s.payMode && (
+                      <div style={{ background: '#dcfce7', color: '#166534', padding: '10px 12px', borderRadius: 12, fontSize: 13, fontWeight: 700, marginBottom: 12 }}>
+                        ✓ {s.payMode} payment received (By {s.payCollectedBy || 'Staff'}) — Waiting for Main Admin verification
                       </div>
                     )}
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                      <button
+                        style={{
+                          background: s.payMode === 'Cash' ? '#16a34a' : '#1d4ed8',
+                          color: '#fff',
+                          borderRadius: 12,
+                          padding: '12px 10px',
+                          fontWeight: 700,
+                          fontSize: 15,
+                        }}
+                        onClick={() => markAdmissionPayment(s, 'Cash')}
+                      >
+                        Cash received ✓
+                      </button>
+                      <button
+                        style={{
+                          background: s.payMode === 'UPI' ? '#16a34a' : '#1d4ed8',
+                          color: '#fff',
+                          borderRadius: 12,
+                          padding: '12px 10px',
+                          fontWeight: 700,
+                          fontSize: 15,
+                        }}
+                        onClick={() => markAdmissionPayment(s, 'UPI')}
+                      >
+                        UPI received ✓
+                      </button>
+                    </div>
                   </div>
                 </>
               ) : (
@@ -3068,7 +3175,7 @@ export default function App() {
         {me && view === 'setup' && (
           <div className="card">
             <b style={{ fontSize: 18 }}>Library Signup / Details</b>
-            <span>These details appear on student IDs and receipts.</span>
+            <span>These details appear on student IDs, payment screen, and receipts.</span>
             <br /><br />
             <label>Library name *</label>
             <input id="ln" defaultValue={lib?.name || ''} />
@@ -3078,8 +3185,19 @@ export default function App() {
             <input id="lm" type="tel" maxLength={10} defaultValue={lib?.mob || ''} />
             <label>Library address *</label>
             <input id="la" defaultValue={lib?.addr || ''} />
-            <label>UPI ID (for collecting fees)</label>
-            <input id="lu" defaultValue={lib?.upi || ''} placeholder="name@upi" />
+            <label>UPI ID (for collecting student fees)</label>
+            <input id="lu" defaultValue={lib?.upi || ''} placeholder="srlibrary@ybl" />
+            <label>Library Payment QR Code (Paytm / PhonePe / GPay QR image)</label>
+            <input
+              type="file"
+              accept="image/*"
+              onChange={async (e) => {
+                if (!e.target.files?.[0]) return;
+                const qr = await imgFit(e.target.files[0], 500);
+                putLib({ ...lib, qr });
+              }}
+            />
+            {lib?.qr && <img src={lib.qr} className="pv" alt="Payment QR" style={{ maxWidth: 180 }} />}
             <label>Refund policy (shown on receipt)</label>
             <input id="lp" defaultValue={lib?.pol || 'NO REFUND: Fees once paid are non-refundable.'} />
             <label>Library Logo (optional)</label>
@@ -3188,7 +3306,9 @@ export default function App() {
               />
               {statusMsg && <p style={{ fontSize: 13, color: 'var(--ok)' }}>{statusMsg}</p>}
             </div>
-            <button className="full" style={{ background: '#a65a66' }} onClick={() => setView('dash')}>Back to dashboard</button>
+            <button className="full" style={{ background: '#a65a66' }} onClick={() => setView(role === 'admin' ? 'dash' : 'list')}>
+              Back
+            </button>
           </>
         )}
 
@@ -3256,7 +3376,7 @@ export default function App() {
       {/* BOTTOM NAVIGATION BAR */}
       {me && !['setup', 'auth', 'lock', 'super'].includes(view) && (
         <nav>
-          {role !== 'mgr' && (
+          {role === 'admin' && (
             <button className={view === 'dash' ? 'on' : ''} onClick={() => setView('dash')}>
               📊<br />Dashboard
             </button>
