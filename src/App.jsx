@@ -156,6 +156,9 @@ export default function App() {
   const [openDetails, setOpenDetails] = useState({});
   const [pendDel, setPendDel] = useState(null);
   const [spId, setSpId] = useState(null);
+  const [spEditMode, setSpEditMode] = useState(false);
+  const [spEditForm, setSpEditForm] = useState({});
+  const [spMissingOpen, setSpMissingOpen] = useState(false);
   const [payId, setPayId] = useState(null);
   const [rcPreviewUrl, setRcPreviewUrl] = useState('');
   const [icPreviewUrl, setIcPreviewUrl] = useState('');
