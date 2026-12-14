@@ -164,6 +164,21 @@ export default function App() {
   const [icPreviewUrl, setIcPreviewUrl] = useState('');
   const [icMode, setIcMode] = useState(false);
 
+  // Public Student Self-Fill Form states (?sform=...)
+  const sformParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('sform') : null;
+  const [sformData, setSformData] = useState(() => {
+    if (!sformParam) return null;
+    try {
+      const jsonStr = decodeURIComponent(escape(atob(sformParam)));
+      return JSON.parse(jsonStr);
+    } catch {
+      return null;
+    }
+  });
+  const [sformBusy, setSformBusy] = useState(false);
+  const [sformDone, setSformDone] = useState(false);
+  const [sformErr, setSformErr] = useState('');
+
   // Add student form
   const [addForm, setAddForm] = useState({
     n: '', p: '', em: '', a: '', s: 'Full-day 12 hours', seat: '', fee: 1200,
@@ -264,6 +279,25 @@ export default function App() {
       syncToCloud(me, students, lib, next);
     }
   };
+
+  // Auto-sync latest student form submissions from Supabase in background
+  useEffect(() => {
+    if (!me || !['list', 'sp', 'dash', 'sub'].includes(view)) return;
+    fetch(`${SB_URL}/rest/v1/saas_students?lib_id=eq.${encodeURIComponent(me.libId)}&select=students_json`, {
+      headers: sbHeaders(),
+    })
+      .then((r) => r.json())
+      .then((rows) => {
+        if (rows?.[0]?.students_json) {
+          const cloudS = JSON.parse(rows[0].students_json);
+          if (Array.isArray(cloudS) && cloudS.length && JSON.stringify(cloudS) !== JSON.stringify(students)) {
+            setStudents(cloudS);
+            localStorage.setItem(`lm_${me.libId}_students`, JSON.stringify(cloudS));
+          }
+        }
+      })
+      .catch(() => {});
+  }, [me, view]);
 
   // Mark Admission Payment (Cash / UPI) — records payment ONLY, keeps student in Pending Verification without auto-confirm or redirect
   const markAdmissionPayment = (stu, mode) => {
@@ -371,6 +405,7 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (sformParam) return;
     const sid = localStorage.getItem('lm_session');
     if (sid) {
       const u = acc.users.find((x) => x.id === sid);
@@ -960,6 +995,144 @@ export default function App() {
     }).catch(() => {});
   };
 
+  // PUBLIC STUDENT SELF-FILL FORM SCREEN (?sform=...) -> DIRECT AUTO-SAVE TO SUPABASE DB
+  if (sformParam && sformData) {
+    const submitFormToCloud = async () => {
+      if (!sformData.par?.trim() || !sformData.dob || !sformData.a?.trim()) {
+        setSformErr('Kripya Parent Name, Date of Birth aur Address zaroor bharein.');
+        return;
+      }
+      setSformErr('');
+      setSformBusy(true);
+      try {
+        const res = await fetch(
+          `${SB_URL}/rest/v1/saas_students?lib_id=eq.${encodeURIComponent(sformData.lid)}&select=*`,
+          { headers: sbHeaders() }
+        );
+        const rows = await res.json();
+        if (!rows?.[0]?.students_json) {
+          throw new Error('Library record not found in database.');
+        }
+        const list = JSON.parse(rows[0].students_json);
+
+        const nextList = list.map((x) =>
+          String(x.id) === String(sformData.id) || (sformData.sid && x.sid === sformData.sid)
+            ? {
+                ...x,
+                par: sformData.par.trim(),
+                parp: sformData.parp ? toWa91(sformData.parp) : x.parp || '',
+                dob: sformData.dob,
+                a: sformData.a.trim(),
+                idt: sformData.idt || x.idt || 'Aadhaar',
+                idn: (sformData.idn || '').trim() || x.idn || '',
+                ph: sformData.ph || x.ph || '',
+                idf: sformData.idf || x.idf || '',
+                idb: sformData.idb || x.idb || '',
+                formSubmittedAt: Date.now(),
+              }
+            : x
+        );
+
+        const saveRes = await fetch(`${SB_URL}/rest/v1/saas_students`, {
+          method: 'POST',
+          headers: sbHeaders(),
+          body: JSON.stringify({
+            lib_id: sformData.lid,
+            lib_name: rows[0].lib_name || sformData.lib || 'Library',
+            students_json: JSON.stringify(nextList),
+            students_count: nextList.length,
+            updated_at: Date.now(),
+          }),
+        });
+        if (!saveRes.ok) throw new Error('Failed to save to database.');
+
+        setSformDone(true);
+      } catch (err) {
+        setSformErr('Submit failed: ' + err.message + '. Internet check karke dubara try karein.');
+      } finally {
+        setSformBusy(false);
+      }
+    };
+
+    return (
+      <main style={{ maxWidth: 520, margin: '0 auto', padding: 14 }}>
+        <div className="card">
+          <b style={{ fontSize: 20, color: '#0f172a' }}>📋 {sformData.lib || 'Library'} — Student Form</b>
+          <span style={{ display: 'block', marginTop: 4 }}>
+            Student: <b>{sformData.n}</b> (ID: {sformData.sid || '-'})
+          </span>
+
+          {sformDone ? (
+            <div style={{ marginTop: 14, padding: 20, background: '#ecfdf5', border: '1.5px solid #10b981', color: '#065f46', borderRadius: 16, textAlign: 'center', lineHeight: 1.6 }}>
+              <div style={{ fontSize: 40, marginBottom: 6 }}>🎉</div>
+              <b style={{ fontSize: 21, color: '#064e3b', display: 'block', marginBottom: 4 }}>
+                Thanks for Admission, {sformData.n}!
+              </b>
+              <div style={{ fontSize: 17, fontWeight: 700, color: '#047857', marginBottom: 10 }}>
+                {sformData.lib || 'S R Library Self Study Centre'}
+              </div>
+              <span style={{ fontSize: 14, color: '#065f46', display: 'block' }}>
+                Aapki saari details aur photos successfully submit hokar database mein save ho gayi hain. <b>{sformData.lib || 'Library'}</b> mein aapka swagat hai!
+              </span>
+            </div>
+          ) : (
+            <div style={{ marginTop: 12 }}>
+              {sformErr && (
+                <div className="spb" style={{ background: '#fee2e2', color: '#991b1b', fontSize: 13 }}>
+                  {sformErr}
+                </div>
+              )}
+
+              <label>Parent / Guardian Name *</label>
+              <input value={sformData.par || ''} onChange={(e) => setSformData({ ...sformData, par: e.target.value })} />
+
+              <label>Parent Mobile (10 digits)</label>
+              <input type="tel" maxLength={10} value={sformData.parp || ''} onChange={(e) => setSformData({ ...sformData, parp: e.target.value })} />
+
+              <label>Date of Birth (DOB) *</label>
+              <input type="date" value={sformData.dob || ''} onChange={(e) => setSformData({ ...sformData, dob: e.target.value })} />
+
+              <label>Full Address *</label>
+              <input value={sformData.a || ''} onChange={(e) => setSformData({ ...sformData, a: e.target.value })} />
+
+              <label>ID Type</label>
+              <select value={sformData.idt || 'Aadhaar'} onChange={(e) => setSformData({ ...sformData, idt: e.target.value })}>
+                <option>Aadhaar</option>
+                <option>Voter ID</option>
+                <option>Driving Licence</option>
+                <option>College / School ID</option>
+              </select>
+
+              <label>ID Number</label>
+              <input value={sformData.idn || ''} onChange={(e) => setSformData({ ...sformData, idn: e.target.value })} />
+
+              <label>Passport Size Photo</label>
+              <input type="file" accept="image/*" onChange={async (e) => e.target.files?.[0] && setSformData({ ...sformData, ph: await imgFit(e.target.files[0], 240) })} />
+              {sformData.ph && <img src={sformData.ph} className="pv" alt="" />}
+
+              <label>ID Proof - Front Photo</label>
+              <input type="file" accept="image/*" onChange={async (e) => e.target.files?.[0] && setSformData({ ...sformData, idf: await imgFit(e.target.files[0], 480) })} />
+              {sformData.idf && <img src={sformData.idf} className="pv" alt="" />}
+
+              <label>ID Proof - Back Photo</label>
+              <input type="file" accept="image/*" onChange={async (e) => e.target.files?.[0] && setSformData({ ...sformData, idb: await imgFit(e.target.files[0], 480) })} />
+              {sformData.idb && <img src={sformData.idb} className="pv" alt="" />}
+
+              <button
+                className="full g"
+                disabled={sformBusy}
+                style={{ marginTop: 14, fontSize: 16, padding: 14 }}
+                onClick={submitFormToCloud}
+              >
+                {sformBusy ? 'Saving to Library Database...' : 'Submit Form ✓'}
+              </button>
+            </div>
+          )}
+        </div>
+      </main>
+    );
+  }
+
   // Dashboard Metrics (exclude inactive students from active counts & expected earnings)
   const now = new Date();
   let actCount = 0, expCount = 0, unpSum = 0, colSum = 0, totSum = 0, pendCount = 0, inactCount = 0;
@@ -1420,6 +1593,241 @@ export default function App() {
               <b style={{ color: 'var(--ok)' }}>{inr(colSum)}</b>
             </div>
 
+            {/* DASHBOARD ANALYTICS CHARTS & AVAILABLE SEATS */}
+            {(() => {
+              const totalSeats = cfg.seats || 30;
+              const shiftFreeList = (cfg.sh || []).map((shObj, idx) => {
+                const freeNums = [];
+                for (let n = 1; n <= totalSeats; n++) {
+                  if (!busy(shObj.n, n, 0)) freeNums.push(n);
+                }
+                return { idx: idx + 1, name: shObj.n, freeNums };
+              });
+
+              const dateMap = {};
+              students.forEach((st) => {
+                (st.paid || []).forEach((p) => {
+                  const key = new Date(p.d).toISOString().slice(0, 10);
+                  dateMap[key] = (dateMap[key] || 0) + Number(p.amt || 0);
+                });
+              });
+              const feeDates = Object.keys(dateMap).sort().slice(-6);
+              const feeVals = feeDates.map((k) => dateMap[k]);
+              const maxFee = Math.max(...feeVals, 100);
+              const minFee = feeVals.length ? Math.min(...feeVals) : 0;
+
+              const soonCount = students.filter((x) => x.st !== 'temp' && x.st !== 'inactive' && daysLeft(x.exp) >= 0 && daysLeft(x.exp) <= 7).length;
+              const regularCount = Math.max(0, actCount - soonCount);
+              const barItems = [
+                { label: 'Regular', val: regularCount },
+                { label: 'Expiring', val: soonCount },
+                { label: 'Pending', val: pendCount },
+                { label: 'Expired', val: expCount },
+              ];
+              const maxBar = Math.max(...barItems.map((b) => b.val), 5);
+
+              const palette = ['#fb4f68', '#0ea5e9', '#c084fc', '#facc15', '#10b981', '#f97316', '#6366f1'];
+              const shiftCounts = (cfg.sh || []).map((shObj, i) => ({
+                name: shObj.n,
+                count: students.filter((x) => x.st !== 'inactive' && x.s === shObj.n).length,
+                color: palette[i % palette.length],
+              }));
+              const totalShiftStu = shiftCounts.reduce((a, b) => a + b.count, 0) || 1;
+              let accPct = 0;
+              const donutStops = shiftCounts.map((sc) => {
+                const start = accPct;
+                accPct += (sc.count / totalShiftStu) * 100;
+                return `${sc.color} ${start.toFixed(1)}% ${accPct.toFixed(1)}%`;
+              }).join(', ');
+
+              const totFeePie = (colSum + unpSum) || 1;
+              const paidPct = Math.min(100, Math.max(0, (colSum / totFeePie) * 100));
+
+              return (
+                <>
+                  {/* AVAILABLE SEAT & SHIFT */}
+                  <div className="card">
+                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--mu)', letterSpacing: 0.6, marginBottom: 10 }}>
+                      AVAILABLE SEAT &amp; SHIFT
+                    </div>
+                    {shiftFreeList.map((item) => (
+                      <div
+                        key={item.name}
+                        onClick={() => { setSubTab('seat'); setView('sub'); }}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          background: '#f8fafc',
+                          border: '1px solid var(--bd)',
+                          borderRadius: 16,
+                          padding: '10px 12px',
+                          marginBottom: 8,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <div style={{ position: 'relative', width: 40, height: 40, borderRadius: '50%', background: '#0284c7', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18 }}>
+                            💺
+                            <span style={{ position: 'absolute', top: -3, left: -3, width: 18, height: 18, borderRadius: '50%', background: '#f97316', color: '#fff', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                              {item.idx}
+                            </span>
+                          </div>
+                          <div>
+                            <div style={{ fontWeight: 700, fontSize: 14, color: '#0f172a' }}>{item.name}</div>
+                            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
+                              {item.freeNums.slice(0, 5).map((num) => (
+                                <span key={num} style={{ background: '#16a34a', color: '#fff', borderRadius: 99, padding: '2px 7px', fontSize: 11, fontWeight: 700 }}>
+                                  {num}
+                                </span>
+                              ))}
+                              {item.freeNums.length > 5 && (
+                                <span style={{ background: '#15803d', color: '#fff', borderRadius: 99, padding: '2px 7px', fontSize: 11, fontWeight: 700 }}>
+                                  +{item.freeNums.length - 5}
+                                </span>
+                              )}
+                              {item.freeNums.length === 0 && (
+                                <span style={{ fontSize: 12, color: '#dc2626', fontWeight: 600 }}>Full</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                        <div style={{ background: '#dcfce7', color: '#166534', borderRadius: 99, padding: '4px 10px', fontSize: 13, fontWeight: 700 }}>
+                          ✓ {item.freeNums.length}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* FEE COLLECTIONS LINE GRAPH */}
+                  <div className="card" style={{ textAlign: 'center' }}>
+                    <b style={{ fontSize: 18, marginBottom: 8 }}>Fee collections</b>
+                    {feeDates.length > 0 ? (
+                      <svg viewBox="0 0 320 175" style={{ width: '100%', height: 'auto', overflow: 'visible' }}>
+                        {[0, 0.25, 0.5, 0.75, 1].map((t, i) => {
+                          const y = 20 + t * 120;
+                          const val = Math.round(maxFee - t * (maxFee - minFee));
+                          return (
+                            <g key={i}>
+                              <line x1="42" y1={y} x2="305" y2={y} stroke="#e2e8f0" strokeWidth="1" />
+                              <text x="36" y={y + 4} fontSize="10" fill="#64748b" textAnchor="end">₹{val}</text>
+                            </g>
+                          );
+                        })}
+                        {(() => {
+                          const pts = feeDates.map((dt, idx) => {
+                            const x = feeDates.length === 1 ? 170 : 55 + (idx / (feeDates.length - 1)) * 235;
+                            const norm = maxFee === minFee ? 0.5 : (feeVals[idx] - minFee) / (maxFee - minFee);
+                            const y = 140 - norm * 120;
+                            return { x, y, dt, val: feeVals[idx] };
+                          });
+                          const dPath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+                          return (
+                            <>
+                              <path d={dPath} fill="none" stroke="#0ea5e9" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                              {pts.map((p, i) => (
+                                <g key={i}>
+                                  <circle cx={p.x} cy={p.y} r="4.5" fill="#0284c7" />
+                                  <text x={p.x} y="160" fontSize="9.5" fill="#475569" textAnchor="middle">{p.dt.slice(5)}</text>
+                                </g>
+                              ))}
+                            </>
+                          );
+                        })()}
+                      </svg>
+                    ) : (
+                      <span style={{ fontSize: 13 }}>No fee collection records yet.</span>
+                    )}
+                  </div>
+
+                  {/* STUDENT STATUS BAR CHART */}
+                  <div className="card" style={{ textAlign: 'center' }}>
+                    <b style={{ fontSize: 18, marginBottom: 8 }}>Student Status Overview</b>
+                    <svg viewBox="0 0 320 175" style={{ width: '100%', height: 'auto' }}>
+                      {[0, 0.5, 1].map((t, i) => {
+                        const y = 20 + t * 115;
+                        const val = Math.round(maxBar * (1 - t));
+                        return (
+                          <g key={i}>
+                            <line x1="34" y1={y} x2="305" y2={y} stroke="#e2e8f0" strokeWidth="1" />
+                            <text x="28" y={y + 4} fontSize="10" fill="#64748b" textAnchor="end">{val}</text>
+                          </g>
+                        );
+                      })}
+                      {barItems.map((b, i) => {
+                        const barW = 42;
+                        const x = 48 + i * 65;
+                        const h = (b.val / maxBar) * 115;
+                        const y = 135 - h;
+                        return (
+                          <g key={b.label}>
+                            <rect x={x} y={y} width={barW} height={Math.max(2, h)} rx="4" fill="#93a5cf" stroke="#4f6bed" strokeWidth="1.5" />
+                            <text x={x + barW / 2} y={y - 4} fontSize="10.5" fontWeight="700" fill="#1e293b" textAnchor="middle">{b.val}</text>
+                            <text x={x + barW / 2} y="154" fontSize="10" fill="#475569" textAnchor="middle">{b.label}</text>
+                          </g>
+                        );
+                      })}
+                    </svg>
+                  </div>
+
+                  {/* SHIFT-WISE STUDENT DONUT CHART */}
+                  <div className="card" style={{ textAlign: 'center' }}>
+                    <b style={{ fontSize: 18, marginBottom: 10 }}>Shift-wise student</b>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, textAlign: 'left', fontSize: 12, marginBottom: 14 }}>
+                      {shiftCounts.map((sc) => (
+                        <div key={sc.name} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ width: 18, height: 10, borderRadius: 3, background: sc.color, display: 'inline-block', flexShrink: 0 }} />
+                          <span style={{ color: '#334155', fontWeight: 600 }}>{sc.name} ({sc.count})</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div
+                      style={{
+                        width: 156,
+                        height: 156,
+                        borderRadius: '50%',
+                        margin: '0 auto',
+                        background: students.filter((x) => x.st !== 'inactive').length ? `conic-gradient(${donutStops})` : '#e2e8f0',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <div style={{ width: 78, height: 78, borderRadius: '50%', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 16 }}>
+                        {students.filter((x) => x.st !== 'inactive').length}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* PAID VS UNPAID FEES PIE CHART */}
+                  <div className="card" style={{ textAlign: 'center' }}>
+                    <b style={{ fontSize: 18, marginBottom: 10 }}>Paid vs Unpaid Fees</b>
+                    <div style={{ display: 'flex', justifyContent: 'center', gap: 18, fontSize: 13, fontWeight: 600, marginBottom: 14 }}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#334155' }}>
+                        <span style={{ width: 20, height: 10, borderRadius: 3, background: '#c056f5', display: 'inline-block' }} />
+                        Paid ({inr(colSum)})
+                      </span>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#334155' }}>
+                        <span style={{ width: 20, height: 10, borderRadius: 3, background: '#facc15', display: 'inline-block' }} />
+                        Unpaid ({inr(unpSum)})
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        width: 164,
+                        height: 164,
+                        borderRadius: '50%',
+                        margin: '0 auto',
+                        background: `conic-gradient(#c056f5 0% ${paidPct.toFixed(1)}%, #facc15 ${paidPct.toFixed(1)}% 100%)`,
+                        border: '2px solid #fff',
+                        boxShadow: '0 2px 10px rgba(0,0,0,0.08)',
+                      }}
+                    />
+                  </div>
+                </>
+              );
+            })()}
+
             <b style={{ fontSize: 17 }}>Recent admissions</b>
             <div style={{ marginTop: 8 }}>
               {students.slice().sort((a, b) => b.id - a.id).slice(0, 8).map((s) => {
@@ -1489,41 +1897,10 @@ export default function App() {
               <option value="unp">Unpaid (expired + temporary)</option>
             </select>
 
-            <label style={{ display: 'block', margin: '-2px 0 4px' }}>📥 Import a filled student form (.json)</label>
-            <input
-              type="file"
-              accept=".json,application/json"
-              style={{ marginBottom: 4 }}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (!f) return;
-                const r = new FileReader();
-                r.onload = () => {
-                  try {
-                    const d = JSON.parse(r.result);
-                    if (!d || d.app !== 'library-manager-form' || !d.sid) throw new Error();
-                    const idx = students.findIndex((x) => x.sid === d.sid);
-                    if (idx < 0) {
-                      setStatusMsg(`No student with ID ${d.sid} found.`);
-                      return;
-                    }
-                    const next = [...students];
-                    ['par', 'parp', 'dob', 'a', 'idt', 'idf', 'idb', 'ph'].forEach((k) => {
-                      if (d[k]) next[idx][k] = d[k];
-                    });
-                    putStudents(next);
-                    setStatusMsg(`Form imported for ${next[idx].n} ✓`);
-                  } catch {
-                    setStatusMsg('Invalid student form file.');
-                  }
-                };
-                r.readAsText(f);
-              }}
-            />
             {statusMsg && <p style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600, margin: '0 0 6px' }}>{statusMsg}</p>}
 
             <button style={{ background: '#0284c7', marginBottom: 10, fontSize: 13, padding: '8px 12px' }} onClick={restoreStudentsFromCloud}>
-              ☁ Restore Students from Cloud DB
+              ☁ Sync / Restore Students from Cloud DB
             </button>
 
             {filteredStudents.map((s) => {
@@ -2007,7 +2384,7 @@ export default function App() {
                 <div className="card" style={{ background: '#e0f2fe' }}>
                   <b style={{ fontSize: 16, color: '#0c4a6e' }}>Manager/Staff Access</b>
                   <span style={{ color: '#075985' }}>
-                    • Cannot access Dashboard, Subscription, or Admission Verification
+- Cannot access Dashboard, Subscription, or Admission Verification
                     <br />• Up to 3 managers
                     <br />• Managers can take student admission &amp; mark Cash/UPI payment received; Main Admin verifies in Admission Requests
                   </span>
@@ -2666,31 +3043,25 @@ export default function App() {
           };
 
           const sendStudentForm = () => {
-            const formPayload = JSON.stringify(
-              {
-                app: 'library-manager-form',
-                sid: s.sid || '',
-                n: s.n,
-                p: s.p,
-                par: s.par || '',
-                parp: s.parp || '',
-                dob: s.dob || '',
-                a: s.a || '',
-                idt: s.idt || 'Aadhaar',
-                idf: '',
-                idb: '',
-                ph: '',
-              },
-              null,
-              2
-            );
-            const blob = new Blob([formPayload], { type: 'application/json' });
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.download = `Student-Form-${s.sid || s.n}.json`;
-            a.click();
+            syncToCloud(me, students, lib, cfg);
 
-            const waText = `Hello ${s.n}, *${lib?.name || 'Library'}* mein aapka admission record update karne ke liye kripya yeh details bhej dein:\n1. Parent/Guardian Name:\n2. Date of Birth (DOB):\n3. Full Address:\n4. ID Proof (Front & Back photo):\n5. Passport Size Photo:\n(Student ID: ${s.sid || '-'})`;
+            const miniObj = {
+              lid: me.libId,
+              id: s.id,
+              sid: s.sid || '',
+              lib: lib?.name || 'Library',
+              n: s.n,
+              par: s.par || '',
+              parp: clean10(s.parp || ''),
+              dob: s.dob || '',
+              a: s.a || '',
+              idt: s.idt || 'Aadhaar',
+              idn: s.idn || '',
+            };
+            const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(miniObj))));
+            const formLink = `${window.location.origin}/?sform=${encodeURIComponent(encoded)}`;
+
+            const waText = `Hello ${s.n}, *${lib?.name || 'Library'}* mein aapki admission details complete karne ke liye neeche diye gaye link par click karke apna form submit karein:\n\n${formLink}`;
             window.open(`https://wa.me/${toWa91(s.p)}?text=${encodeURIComponent(waText)}`, '_blank');
           };
 
