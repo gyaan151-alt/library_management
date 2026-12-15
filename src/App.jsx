@@ -166,7 +166,6 @@ export default function App() {
   const [icPreviewUrl, setIcPreviewUrl] = useState('');
   const [icMode, setIcMode] = useState(false);
 
-  // Public Student Self-Fill Form (?sform=...) & Public Self-Admission Booking (?book=...) & Attendance QR (?attqr=...)
   const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const sformParam = urlParams ? urlParams.get('sform') : null;
   const bookParam = urlParams ? urlParams.get('book') : null;
@@ -190,11 +189,9 @@ export default function App() {
   const [attQrMob, setAttQrMob] = useState('');
   const [attQrStatus, setAttQrStatus] = useState('');
 
-  // Newspaper / E-Book sharing states
   const [ebShareItemId, setEbShareItemId] = useState(null);
   const [ebSelectedStuIds, setEbSelectedStuIds] = useState({});
 
-  // Add student form
   const [addForm, setAddForm] = useState({
     n: '', p: '', em: '', a: '', s: 'Full-day 12 hours', seat: '', fee: 1200,
     jd: new Date().toISOString().slice(0, 10), par: '', parp: '', dob: '', idt: 'Aadhaar',
@@ -202,7 +199,6 @@ export default function App() {
   });
   const [addErr, setAddErr] = useState('');
 
-  // Subscription, Super Admin & Google Backup Failover states
   const [selPlan, setSelPlan] = useState('y2900');
   const [utrInp, setUtrInp] = useState('');
   const [actCodeInp, setActCodeInp] = useState('');
@@ -1059,6 +1055,7 @@ export default function App() {
       setStatusMsg('Could not reach Cloud Database. Check internet.');
     }
   };
+
   // PUBLIC SELF-ADMISSION & BOOKING QR PAGE (?book=...)
   if (bookParam) {
     let bookMeta = { lid: '', lib: 'Library' };
@@ -1627,6 +1624,7 @@ export default function App() {
                 <div key={s.id} className="card" style={{ opacity: isInactive ? 0.78 : 1 }}>
                   <div className="row" style={{ cursor: 'pointer' }} onClick={() => { setSpId(s.id); setView('sp'); }}>
                     <div>
+                      {s.ph && <img className="av" src={s.ph} alt="" />}
                       <b style={{ fontSize: 17 }}>{s.n}</b>
                       <span>ID {s.sid || '-'} · Seat {s.seat || '-'} · {s.s}<br />📞 {s.p}</span>
                     </div>
@@ -1650,43 +1648,98 @@ export default function App() {
                     ) : null}
                     <a className="btn" target="_blank" rel="noopener" href={`https://wa.me/${toWa91(s.p)}?text=${encodeURIComponent(`Hello ${s.n}, your library fee of ${inr(s.fee)} is due.`)}`}>WhatsApp</a>
                     <button onClick={() => { setPayId(s.id); setIcMode(true); setView('pay'); }}>ID Card</button>
+                    <button onClick={() => setOpenDetails({ ...openDetails, [s.id]: !openDetails[s.id] })}>Details</button>
                     <button className="o" onClick={() => {
                       if (pendDel === s.id) { putStudents(students.filter((x) => x.id !== s.id)); setPendDel(null); }
                       else { setPendDel(s.id); setTimeout(() => setPendDel(null), 3000); }
                     }}>{pendDel === s.id ? 'Sure?' : 'Delete'}</button>
                   </div>
+                  {openDetails[s.id] && (
+                    <div style={{ marginTop: 10, fontSize: 13, color: 'var(--mu)' }}>
+                      Address: {s.a || '-'} · Parent: {s.par || '-'} {s.parp || ''} · DOB: {s.dob || '-'} · ID: {s.idt || '-'} · Valid till: {new Date(s.exp).toLocaleDateString('en-IN')}
+                    </div>
+                  )}
                 </div>
               );
             })}
           </>
         )}
 
-        {/* 5. ADD NEW STUDENT */}
+        {/* 5. ADD NEW STUDENT (COMPLETE ORIGINAL FORM WITH PHOTO & ID FRONT/BACK) */}
         {me && view === 'add' && (
           <div className="card">
-            <b style={{ fontSize: 20 }}>Student Admission Details</b>
-            {addErr && <div className="spb" style={{ background: '#fee2e2', color: '#991b1b' }}>{addErr}</div>}
-            <label>Name *</label><input value={addForm.n} onChange={(e) => setAddForm({ ...addForm, n: e.target.value })} />
-            <label>WhatsApp No (10 digits) *</label><input type="tel" maxLength={12} value={addForm.p} onChange={(e) => setAddForm({ ...addForm, p: e.target.value })} />
-            <label>Email ID</label><input type="email" value={addForm.em} onChange={(e) => setAddForm({ ...addForm, em: e.target.value })} />
-            <label>Address</label><input value={addForm.a} onChange={(e) => setAddForm({ ...addForm, a: e.target.value })} />
+            <h2 style={{ fontSize: 22, fontWeight: 800, margin: '0 0 12px', color: 'var(--tx)', borderBottom: '2px solid var(--bd)', paddingBottom: 8 }}>
+              Student Admission Details
+            </h2>
+            {addErr && (
+              <div className="spb" style={{ background: '#fee2e2', color: '#991b1b', fontSize: 14 }}>
+                {addErr}
+              </div>
+            )}
+            <label>Name *</label>
+            <input value={addForm.n} onChange={(e) => setAddForm({ ...addForm, n: e.target.value })} />
+            <label>WhatsApp No (10 digits; automatically saved with 91) *</label>
+            <input type="tel" inputMode="numeric" placeholder="9876543210" maxLength={12} value={addForm.p} onChange={(e) => setAddForm({ ...addForm, p: e.target.value })} />
+            <label>Email ID (for automatic receipt from {SUPPORT_EMAIL})</label>
+            <input type="email" placeholder="student@example.com" value={addForm.em} onChange={(e) => setAddForm({ ...addForm, em: e.target.value })} />
+            <label>Address</label>
+            <input value={addForm.a} onChange={(e) => setAddForm({ ...addForm, a: e.target.value })} />
             <label>Shift</label>
-            <select value={addForm.s} onChange={(e) => { const shObj = cfg.sh.find((x) => x.n === e.target.value); setAddForm({ ...addForm, s: e.target.value, fee: shObj ? shObj.f : addForm.fee }); }}>
-              {cfg.sh.map((x) => <option key={x.n} value={x.n}>{x.n} (₹{x.f})</option>)}
+            <select
+              value={addForm.s}
+              onChange={(e) => {
+                const shObj = cfg.sh.find((x) => x.n === e.target.value);
+                setAddForm({ ...addForm, s: e.target.value, fee: shObj ? shObj.f : addForm.fee });
+              }}
+            >
+              {cfg.sh.map((x) => (
+                <option key={x.n} value={x.n}>
+                  {x.n} (₹{x.f})
+                </option>
+              ))}
             </select>
-            <label>Seat</label>
+            <label>Seat (only free seats for this shift)</label>
             <select value={addForm.seat} onChange={(e) => setAddForm({ ...addForm, seat: e.target.value })}>
-              {Array.from({ length: cfg.seats || 30 }, (_, i) => i + 1).filter((i) => !busy(addForm.s, i, 0)).map((i) => <option key={i} value={String(i)}>Seat {i}</option>)}
-              <option value="">No seat</option>
+              {Array.from({ length: cfg.seats || 30 }, (_, i) => i + 1)
+                .filter((i) => !busy(addForm.s, i, 0))
+                .map((i) => (
+                  <option key={i} value={String(i)}>
+                    Seat {i}
+                  </option>
+                ))}
+              <option value="">No seat for now</option>
             </select>
-            <label>Monthly Fee (₹) *</label><input type="number" value={addForm.fee} onChange={(e) => setAddForm({ ...addForm, fee: e.target.value })} />
-            <label>Joining Date</label><input type="date" value={addForm.jd} onChange={(e) => setAddForm({ ...addForm, jd: e.target.value })} />
-            <label>Student Photo</label><input type="file" accept="image/*" onChange={async (e) => e.target.files?.[0] && setAddForm({ ...addForm, ph: await imgFit(e.target.files[0], 240) })} />
+            <label>Monthly Fee (₹) *</label>
+            <input type="number" value={addForm.fee} onChange={(e) => setAddForm({ ...addForm, fee: e.target.value })} />
+            <label>Joining Date</label>
+            <input type="date" value={addForm.jd} onChange={(e) => setAddForm({ ...addForm, jd: e.target.value })} />
+            <label>Student Photo (camera or gallery)</label>
+            <input type="file" accept="image/*" onChange={async (e) => e.target.files?.[0] && setAddForm({ ...addForm, ph: await imgFit(e.target.files[0], 240) })} />
+            {addForm.ph && <img src={addForm.ph} className="pv" alt="" />}
+            <label>Parent/Guardian Name</label>
+            <input value={addForm.par} onChange={(e) => setAddForm({ ...addForm, par: e.target.value })} />
+            <label>Parent Mobile</label>
+            <input type="tel" maxLength={10} value={addForm.parp} onChange={(e) => setAddForm({ ...addForm, parp: e.target.value })} />
+            <label>Date of Birth</label>
+            <input type="date" value={addForm.dob} onChange={(e) => setAddForm({ ...addForm, dob: e.target.value })} />
+            <label>ID Type</label>
+            <select value={addForm.idt} onChange={(e) => setAddForm({ ...addForm, idt: e.target.value })}>
+              <option>Aadhaar</option>
+              <option>Voter ID</option>
+              <option>Driving Licence</option>
+              <option>College / School ID</option>
+            </select>
+            <label>ID Photo - Front</label>
+            <input type="file" accept="image/*" onChange={async (e) => e.target.files?.[0] && setAddForm({ ...addForm, idf: await imgFit(e.target.files[0], 480) })} />
+            {addForm.idf && <img src={addForm.idf} className="pv" alt="" />}
+            <label>ID Photo - Back</label>
+            <input type="file" accept="image/*" onChange={async (e) => e.target.files?.[0] && setAddForm({ ...addForm, idb: await imgFit(e.target.files[0], 480) })} />
+            {addForm.idb && <img src={addForm.idb} className="pv" alt="" />}
             <button className="full" onClick={handleSaveStudent}>Save Admission</button>
           </div>
         )}
 
-        {/* 6. ACCOUNT & MORE HUB (EXACTLY MATCHING YOUR SCREENSHOTS) */}
+        {/* 6. ACCOUNT & MORE HUB */}
         {me && view === 'acc' && (
           <>
             {role === 'admin' && (
@@ -1754,7 +1807,6 @@ export default function App() {
             <button style={{ background: '#a65a66', marginBottom: 10 }} onClick={() => setView('acc')}>‹ Account</button>
             {subTab === 'subs' && role === 'admin' && renderSubscriptionBox(false)}
 
-            {/* SHIFTS */}
             {subTab === 'shift' && (
               <>
                 <div className="card">
@@ -1780,7 +1832,6 @@ export default function App() {
               </>
             )}
 
-            {/* LOCKERS */}
             {subTab === 'lock' && (
               <div className="card">
                 <b style={{ fontSize: 17 }}>Lockers ({(cfg.lk || []).length})</b>
@@ -1797,7 +1848,6 @@ export default function App() {
               </div>
             )}
 
-            {/* PACKAGES */}
             {subTab === 'pk' && (
               <div className="card">
                 <b style={{ fontSize: 17 }}>Packages ({(cfg.pk || []).length})</b>
@@ -1809,7 +1859,6 @@ export default function App() {
               </div>
             )}
 
-            {/* MANAGERS */}
             {subTab === 'mgr' && role === 'admin' && (
               <div className="card">
                 <b style={{ fontSize: 17 }}>Managers: {(cfg.mg || []).length}/3</b>
@@ -1834,7 +1883,6 @@ export default function App() {
               </div>
             )}
 
-            {/* EXPENSES */}
             {subTab === 'exp' && (
               <div className="card">
                 <b style={{ fontSize: 17 }}>Library Expenses</b>
@@ -1847,7 +1895,6 @@ export default function App() {
               </div>
             )}
 
-            {/* LOGGEDIN DEVICES */}
             {subTab === 'dev' && (
               <div className="card">
                 <b style={{ fontSize: 17 }}>LoggedIn Devices ({(cfg.devs || []).length})</b>
@@ -1855,7 +1902,6 @@ export default function App() {
               </div>
             )}
 
-            {/* ADMISSION REQUESTS */}
             {subTab === 'req' && role === 'admin' && students.filter((s) => s.st === 'temp').map((s) => (
               <div key={s.id} className="card">
                 <b>{s.n} ({inr(s.fee)})</b>
@@ -1872,7 +1918,6 @@ export default function App() {
               </div>
             ))}
 
-            {/* TRIAL STUDENTS */}
             {subTab === 'trial' && (
               <div className="card">
                 <b style={{ fontSize: 17 }}>Trial Students ({(cfg.tr || []).length})</b>
@@ -1885,7 +1930,6 @@ export default function App() {
               </div>
             )}
 
-            {/* ENQUIRY STUDENTS */}
             {subTab === 'enq' && (
               <div className="card">
                 <b style={{ fontSize: 17 }}>Enquiry Students ({(cfg.en || []).length})</b>
@@ -1897,7 +1941,6 @@ export default function App() {
               </div>
             )}
 
-            {/* SEAT MAP */}
             {subTab === 'seat' && (() => {
               const sh = cfg.sh[seatShiftIdx]?.n || '';
               const selOcc = selSeatNum ? occ(sh, selSeatNum) : null;
@@ -1923,7 +1966,6 @@ export default function App() {
               );
             })()}
 
-            {/* DAILY ATTENDANCE */}
             {subTab === 'att' && (() => {
               const rec = cfg.att?.[attDate] || {};
               return (
@@ -1942,7 +1984,6 @@ export default function App() {
               );
             })()}
 
-            {/* ADMISSION & BOOKING QR */}
             {subTab === 'qr' && (() => {
               const bookPayload = btoa(unescape(encodeURIComponent(JSON.stringify({ lid: me.libId, lib: lib?.name || 'Library' }))));
               const bookUrl = `${window.location.origin}/?book=${encodeURIComponent(bookPayload)}`;
@@ -1962,7 +2003,6 @@ export default function App() {
               );
             })()}
 
-            {/* ATTENDANCE QR */}
             {subTab === 'attqr' && (() => {
               const attPayload = btoa(unescape(encodeURIComponent(JSON.stringify({ lid: me.libId, lib: lib?.name || 'Library' }))));
               const attUrl = `${window.location.origin}/?attqr=${encodeURIComponent(attPayload)}`;
@@ -1980,7 +2020,6 @@ export default function App() {
               );
             })()}
 
-            {/* PAYMENT QR */}
             {subTab === 'payqr' && (
               <div className="card" style={{ textAlign: 'center' }}>
                 <b style={{ fontSize: 18 }}>💳 Library Payment QR</b>
@@ -1997,7 +2036,6 @@ export default function App() {
               </div>
             )}
 
-            {/* SETTINGS (TRIAL, REGISTRATION FEE & OTHER) */}
             {subTab === 'settings' && (
               <div className="card">
                 <b style={{ fontSize: 18 }}>⚙️ App Settings (Trial, Registration Fee &amp; Other)</b>
@@ -2011,7 +2049,6 @@ export default function App() {
               </div>
             )}
 
-            {/* DAILY NEWSPAPER & E-BOOKS (SEND TO ALL STUDENTS AT ONCE OR INDIVIDUALLY) */}
             {subTab === 'eb' && (() => {
               const activeStudents = students.filter((s) => s.st !== 'inactive' && s.p);
               return (
@@ -2106,7 +2143,6 @@ export default function App() {
                           </a>
                         </div>
 
-                        {/* INDIVIDUAL + ALL STUDENTS SELECTOR & ONE-CLICK SEND */}
                         {isOpen && (
                           <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px dashed var(--bd)' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -2153,7 +2189,6 @@ export default function App() {
                               onClick={() => {
                                 const selectedList = activeStudents.filter((s) => ebSelectedStuIds[s.id]);
                                 if (!selectedList.length) { alert('Please select at least 1 student.'); return; }
-                                const linksText = selectedList.map((st, idx) => `${idx + 1}. ${st.n}: https://wa.me/${toWa91(st.p)}?text=${encodeURIComponent(`Hello ${st.n},\n${shareMsg}`)}`).join('\n');
                                 navigator.clipboard?.writeText(shareMsg);
                                 setStatusMsg(`✓ Message copied! Selected ${selectedList.length} students — tap Send WA next to each student or paste in WhatsApp Broadcast.`);
                                 if (selectedList[0]) {
@@ -2173,7 +2208,6 @@ export default function App() {
               );
             })()}
 
-            {/* CONTACT SUPPORT */}
             {subTab === 'sup' && (
               <div className="card">
                 <b style={{ fontSize: 18 }}>🎧 Contact Support</b>
@@ -2183,21 +2217,528 @@ export default function App() {
           </>
         )}
 
-        {/* 8. STUDENT PROFILE */}
+        {/* 8. FULL STUDENT PROFILE VIEW (COMPLETE ORIGINAL FEATURES) */}
         {me && view === 'sp' && activeSpStudent && (() => {
           const s = activeSpStudent;
+          const d = daysLeft(s.exp);
+          const isInactive = s.st === 'inactive';
+          const temp = s.st === 'temp';
+          const late = !temp && !isInactive && d < 0;
+          const col = isInactive ? '#64748b' : temp ? '#d97706' : late ? '#dc2626' : '#16a34a';
+          const lab = isInactive ? 'Inactive' : temp ? 'Pending' : late ? 'Expired' : 'Active';
+          const penSum = (s.pens || []).reduce((a, p) => a + p.amt, 0);
+          const dueSum = temp || isInactive ? 0 : d < 0 ? Math.ceil(-d / 30) * s.fee : 0;
+
+          const missingFields = [];
+          if (!s.ph) missingFields.push('Student Photo');
+          if (!s.par) missingFields.push('Parent / Guardian Name');
+          if (!s.dob) missingFields.push('Date of Birth');
+          if (!s.a) missingFields.push('Address');
+          if (!s.em) missingFields.push('Email ID');
+          if (!s.idf) missingFields.push('ID Photo (Front)');
+          if (!s.idb) missingFields.push('ID Photo (Back)');
+
+          const calcAge = (dobStr) => {
+            if (!dobStr) return null;
+            const diff = Date.now() - new Date(dobStr).getTime();
+            const yrs = Math.floor(diff / (365.25 * D));
+            return yrs > 0 ? yrs : null;
+          };
+          const ageYrs = calcAge(s.dob);
+
+          const toDateInput = (ts) => {
+            if (!ts) return '';
+            const dt = new Date(ts);
+            if (isNaN(dt.getTime())) return '';
+            return dt.toISOString().slice(0, 10);
+          };
+
+          const openEditDetails = () => {
+            setSpEditForm({
+              n: s.n || '',
+              p: clean10(s.p || ''),
+              em: s.em || '',
+              a: s.a || '',
+              s: s.s || cfg.sh[0]?.n || 'Full-day 12 hours',
+              seat: s.seat || '',
+              lk: s.lk || '',
+              fee: s.fee || 1200,
+              join: toDateInput(s.join || s.exp - 30 * D),
+              exp: toDateInput(s.exp),
+              par: s.par || '',
+              parp: clean10(s.parp || ''),
+              dob: s.dob || '',
+              idt: s.idt || 'Aadhaar',
+              idn: s.idn || '',
+              ph: s.ph || '',
+              idf: s.idf || '',
+              idb: s.idb || '',
+            });
+            setSpEditMode(true);
+          };
+
+          const saveEditDetails = () => {
+            const p10 = clean10(spEditForm.p);
+            if (!spEditForm.n.trim() || p10.length !== 10) {
+              alert('Please enter valid Name and 10-digit WhatsApp number.');
+              return;
+            }
+            if (spEditForm.seat && busy(spEditForm.s, spEditForm.seat, s.id)) {
+              alert('Selected seat is already occupied in this shift.');
+              return;
+            }
+
+            const newJoinTs = spEditForm.join ? new Date(spEditForm.join).getTime() : (s.join || Date.now());
+            const newExpTs = spEditForm.exp ? new Date(spEditForm.exp).getTime() : s.exp;
+
+            if ((s.lk || '') !== (spEditForm.lk || '')) {
+              const nextLk = (cfg.lk || []).map((l) => {
+                if (l.no === s.lk) return { ...l, sid: 0 };
+                if (l.no === spEditForm.lk) return { ...l, sid: s.id };
+                return l;
+              });
+              putCfg({ ...cfg, lk: nextLk });
+            }
+
+            const next = students.map((x) =>
+              x.id === s.id
+                ? {
+                    ...x,
+                    n: spEditForm.n.trim(),
+                    p: '91' + p10,
+                    em: spEditForm.em.trim(),
+                    a: spEditForm.a.trim(),
+                    s: spEditForm.s,
+                    seat: spEditForm.seat,
+                    lk: spEditForm.lk,
+                    fee: Number(spEditForm.fee) || x.fee,
+                    join: newJoinTs,
+                    exp: newExpTs,
+                    par: spEditForm.par.trim(),
+                    parp: spEditForm.parp ? toWa91(spEditForm.parp) : '',
+                    dob: spEditForm.dob,
+                    idt: spEditForm.idt,
+                    idn: spEditForm.idn.trim(),
+                    ph: spEditForm.ph,
+                    idf: spEditForm.idf,
+                    idb: spEditForm.idb,
+                  }
+                : x
+            );
+            putStudents(next);
+            setSpEditMode(false);
+            setStatusMsg('Student ki saari details update ho gayi hain ✓');
+          };
+
+          const sendStudentForm = () => {
+            syncToCloud(me, students, lib, cfg);
+
+            const miniObj = {
+              lid: me.libId,
+              id: s.id,
+              sid: s.sid || '',
+              lib: lib?.name || 'Library',
+              n: s.n,
+              par: s.par || '',
+              parp: clean10(s.parp || ''),
+              dob: s.dob || '',
+              a: s.a || '',
+              idt: s.idt || 'Aadhaar',
+              idn: s.idn || '',
+            };
+            const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(miniObj))));
+            const formLink = `${window.location.origin}/?sform=${encodeURIComponent(encoded)}`;
+
+            const waText = `Hello ${s.n}, *${lib?.name || 'Library'}* mein aapki admission details complete karne ke liye neeche diye gaye link par click karke apna form submit karein:\n\n${formLink}`;
+            window.open(`https://wa.me/${toWa91(s.p)}?text=${encodeURIComponent(waText)}`, '_blank');
+          };
+
           return (
-            <div className="card">
-              <button onClick={() => setView('list')} style={{ background: '#a65a66', marginBottom: 10 }}>‹ Back</button>
-              <b style={{ fontSize: 20 }}>{s.n}</b>
-              <span>ID: {s.sid || '-'} · Shift: {s.s} · Seat: {s.seat || '-'}</span>
-              <span>Valid till: {fd(s.exp)} · Fee: {inr(s.fee)}</span>
-              <div className="acts" style={{ marginTop: 12 }}>
-                <button className="g" onClick={() => downloadOrSharePdf(s, false)}>⬇ Download Receipt</button>
-                <button onClick={() => { setPayId(s.id); setIcMode(true); setView('pay'); }}>ID Card</button>
-                {s.em && <button style={{ background: '#7c3aed' }} onClick={() => sendRenewalReminderEmail(s, false)}>✉️ Reminder Mail</button>}
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '4px 0 12px' }}>
+                <button onClick={() => { setSpEditMode(false); setView('list'); }} style={{ background: '#a65a66' }}>‹ Back</button>
+                <div style={{ fontSize: 20, fontWeight: 700 }}>Student Details</div>
               </div>
-            </div>
+
+              {statusMsg && (
+                <div className="spb" style={{ background: '#dcfce7', color: '#166534', fontSize: 14, marginBottom: 10 }}>
+                  {statusMsg}
+                </div>
+              )}
+
+              <div className="sc">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  {s.ph ? (
+                    <img src={s.ph} alt="" style={{ width: 58, height: 58, borderRadius: '50%', objectFit: 'cover' }} />
+                  ) : (
+                    <div style={{ width: 58, height: 58, borderRadius: '50%', background: isInactive ? '#64748b' : '#0284c7', color: '#fff', fontWeight: 700, fontSize: 20, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      {s.n.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontSize: 20, fontWeight: 700 }}>{s.n}</div>
+                    <small style={{ color: 'var(--mu)' }}>ID: {s.sid || '-'} {s.lk ? `· Locker #${s.lk}` : ''}</small>
+                  </div>
+
+                  <select
+                    value={isInactive ? 'inactive' : temp ? 'temp' : 'ok'}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === 'inactive' && !isInactive) toggleStudentActive(s);
+                      else if (val === 'ok' && isInactive) toggleStudentActive(s);
+                      else if (val === 'ok' && temp && role !== 'admin') alert('Sirf Main Admin hi Pending student ko Active/Verify kar sakte hain.');
+                      else putStudents(students.map((x) => (x.id === s.id ? { ...x, st: val } : x)));
+                    }}
+                    style={{
+                      width: 'auto',
+                      margin: 0,
+                      border: `1.5px solid ${col}`,
+                      color: col,
+                      background: late ? '#fef2f2' : isInactive ? '#f1f5f9' : '#f0fdf4',
+                      borderRadius: 99,
+                      padding: '6px 12px',
+                      fontWeight: 700,
+                      fontSize: 13,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <option value="ok">{late ? `! Expired (${lab})` : '● Active'}</option>
+                    <option value="inactive">⏸ Inactive</option>
+                    {temp && <option value="temp">⏳ Pending</option>}
+                  </select>
+                </div>
+
+                <div className="ir" style={{ justifyContent: 'space-between', marginTop: 12 }}>
+                  <div>
+                    ⏱ <b style={{ fontWeight: 600 }}>{s.s}</b>
+                    <div style={{ marginLeft: 26, color: 'var(--mu)', fontSize: 14 }}>{rup(s.fee)}/-</div>
+                  </div>
+                  <div style={{ border: '1.5px solid var(--bd)', borderRadius: 99, padding: '6px 14px', fontWeight: 600, background: '#f8fafc' }}>
+                    💺 {s.seat || (isInactive && s.prevSeat ? `Was ${s.prevSeat}` : '-')}
+                  </div>
+                </div>
+
+                <div className="ir" style={{ justifyContent: 'space-between' }}>
+                  <span>✅ Joined: {fd(s.join || s.exp - 30 * D)}</span>
+                  <span>🔄 Exp: {fd(s.exp)} <small style={{ color: 'var(--mu)' }}>({late ? `${-d}d ago` : `in ${d}d`})</small></span>
+                </div>
+                <div className="ir" style={{ justifyContent: 'space-between' }}>
+                  <span>👨‍👧 {s.par || '—'} {s.parp ? `(${s.parp})` : ''}</span>
+                  <span>🪪 {s.idt || 'ID'}: {s.idn || '—'}</span>
+                </div>
+                <div className="ir" style={{ justifyContent: 'space-between' }}>
+                  <span>🙂 Age: {ageYrs ? `${ageYrs} years` : '—'}</span>
+                  <span>📅 DOB: {s.dob ? new Date(s.dob).toLocaleDateString('en-IN') : '—'}</span>
+                </div>
+                <div className="ir"><span>📍 {s.a || '—'}</span></div>
+                <div className="ir"><span>📞 {s.p} {s.em && `· ✉️ ${s.em}`}</span></div>
+
+                {(s.idf || s.idb) && (
+                  <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                    {s.idf && <img src={s.idf} alt="ID Front" style={{ width: '48%', borderRadius: 10, border: '1px solid var(--bd)' }} />}
+                    {s.idb && <img src={s.idb} alt="ID Back" style={{ width: '48%', borderRadius: 10, border: '1px solid var(--bd)' }} />}
+                  </div>
+                )}
+
+                {missingFields.length > 0 && (
+                  <div
+                    onClick={() => setSpMissingOpen(!spMissingOpen)}
+                    style={{
+                      marginTop: 12,
+                      padding: '12px 14px',
+                      borderRadius: 14,
+                      background: '#fff7ed',
+                      border: '1px solid #fed7aa',
+                      color: '#9a3412',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 700, fontSize: 14 }}>
+                      <span>⚠️ Student Info Missing ({missingFields.length})</span>
+                      <span>{spMissingOpen ? '▲' : '▼'}</span>
+                    </div>
+                    {spMissingOpen && (
+                      <div style={{ marginTop: 8, fontSize: 13, color: '#7c2d12', lineHeight: 1.6 }}>
+                        Missing: {missingFields.join(', ')}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 14 }}>
+                  <button
+                    onClick={() => (spEditMode ? setSpEditMode(false) : openEditDetails())}
+                    style={{
+                      background: spEditMode ? '#e0f2fe' : '#fff',
+                      color: '#0284c7',
+                      border: '1.5px solid #cbd5e1',
+                      borderRadius: 99,
+                      padding: '10px 12px',
+                      fontWeight: 700,
+                      fontSize: 14,
+                    }}
+                  >
+                    ✎ {spEditMode ? 'Close Edit' : 'Update Details'}
+                  </button>
+                  <button
+                    onClick={sendStudentForm}
+                    style={{
+                      background: '#fff',
+                      color: '#d97706',
+                      border: '1.5px solid #cbd5e1',
+                      borderRadius: 99,
+                      padding: '10px 12px',
+                      fontWeight: 700,
+                      fontSize: 14,
+                    }}
+                  >
+                    👑 Send Form ➤
+                  </button>
+                </div>
+
+                {spEditMode && (
+                  <div style={{ marginTop: 14, paddingTop: 14, borderTop: '1px dashed var(--bd)' }}>
+                    <b style={{ fontSize: 17, display: 'block', marginBottom: 10, color: '#0f172a' }}>
+                      Update Complete Student Details
+                    </b>
+
+                    <label>Student Name *</label>
+                    <input value={spEditForm.n} onChange={(e) => setSpEditForm({ ...spEditForm, n: e.target.value })} />
+
+                    <label>WhatsApp Number (10 digits) *</label>
+                    <input type="tel" maxLength={10} value={spEditForm.p} onChange={(e) => setSpEditForm({ ...spEditForm, p: e.target.value })} />
+
+                    <label>Email ID</label>
+                    <input type="email" value={spEditForm.em} onChange={(e) => setSpEditForm({ ...spEditForm, em: e.target.value })} />
+
+                    <label>Shift</label>
+                    <select
+                      value={spEditForm.s}
+                      onChange={(e) => {
+                        const shObj = cfg.sh.find((x) => x.n === e.target.value);
+                        setSpEditForm({ ...spEditForm, s: e.target.value, fee: shObj ? shObj.f : spEditForm.fee });
+                      }}
+                    >
+                      {cfg.sh.map((x) => <option key={x.n} value={x.n}>{x.n} (₹{x.f})</option>)}
+                    </select>
+
+                    <label>Seat Number (Current + Free Seats)</label>
+                    <select value={spEditForm.seat} onChange={(e) => setSpEditForm({ ...spEditForm, seat: e.target.value })}>
+                      <option value="">No seat</option>
+                      {Array.from({ length: cfg.seats || 30 }, (_, i) => i + 1)
+                        .filter((i) => String(i) === String(s.seat) || !busy(spEditForm.s, i, s.id))
+                        .map((i) => <option key={i} value={String(i)}>Seat {i}</option>)}
+                    </select>
+
+                    <label>Locker Number</label>
+                    <select value={spEditForm.lk} onChange={(e) => setSpEditForm({ ...spEditForm, lk: e.target.value })}>
+                      <option value="">No locker</option>
+                      {(cfg.lk || [])
+                        .filter((l) => !l.sid || l.sid === s.id)
+                        .map((l) => <option key={l.no} value={l.no}>Locker #{l.no}</option>)}
+                    </select>
+
+                    <label>Monthly Fee (₹) *</label>
+                    <input type="number" value={spEditForm.fee} onChange={(e) => setSpEditForm({ ...spEditForm, fee: e.target.value })} />
+
+                    <label>Admission / Joining Date</label>
+                    <input type="date" value={spEditForm.join} onChange={(e) => setSpEditForm({ ...spEditForm, join: e.target.value })} />
+
+                    <label>Valid Till / Fee Expiry Date</label>
+                    <input type="date" value={spEditForm.exp} onChange={(e) => setSpEditForm({ ...spEditForm, exp: e.target.value })} />
+
+                    <label>Parent / Guardian Name</label>
+                    <input value={spEditForm.par} onChange={(e) => setSpEditForm({ ...spEditForm, par: e.target.value })} />
+
+                    <label>Parent Mobile (10 digits)</label>
+                    <input type="tel" maxLength={10} value={spEditForm.parp} onChange={(e) => setSpEditForm({ ...spEditForm, parp: e.target.value })} />
+
+                    <label>Date of Birth (DOB)</label>
+                    <input type="date" value={spEditForm.dob} onChange={(e) => setSpEditForm({ ...spEditForm, dob: e.target.value })} />
+
+                    <label>ID Type</label>
+                    <select value={spEditForm.idt} onChange={(e) => setSpEditForm({ ...spEditForm, idt: e.target.value })}>
+                      <option>Aadhaar</option>
+                      <option>Voter ID</option>
+                      <option>Driving Licence</option>
+                      <option>College / School ID</option>
+                    </select>
+
+                    <label>ID Number</label>
+                    <input value={spEditForm.idn} onChange={(e) => setSpEditForm({ ...spEditForm, idn: e.target.value })} />
+
+                    <label>Full Address</label>
+                    <input value={spEditForm.a} onChange={(e) => setSpEditForm({ ...spEditForm, a: e.target.value })} />
+
+                    <label>Student Photo</label>
+                    <input type="file" accept="image/*" onChange={async (e) => e.target.files?.[0] && setSpEditForm({ ...spEditForm, ph: await imgFit(e.target.files[0], 240) })} />
+                    {spEditForm.ph && <img src={spEditForm.ph} className="pv" alt="Student" />}
+
+                    <label>ID Photo - Front</label>
+                    <input type="file" accept="image/*" onChange={async (e) => e.target.files?.[0] && setSpEditForm({ ...spEditForm, idf: await imgFit(e.target.files[0], 480) })} />
+                    {spEditForm.idf && <img src={spEditForm.idf} className="pv" alt="ID Front" />}
+
+                    <label>ID Photo - Back</label>
+                    <input type="file" accept="image/*" onChange={async (e) => e.target.files?.[0] && setSpEditForm({ ...spEditForm, idb: await imgFit(e.target.files[0], 480) })} />
+                    {spEditForm.idb && <img src={spEditForm.idb} className="pv" alt="ID Back" />}
+
+                    <div className="acts" style={{ marginTop: 12 }}>
+                      <button className="g" onClick={saveEditDetails}>Save All Changes ✓</button>
+                      <button className="o" onClick={() => setSpEditMode(false)}>Cancel</button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="sc">
+                <div className="sh">
+                  <span>Manual Renewal Reminder</span>
+                  <span className={`tag ${d < -2 ? 't-bad' : d <= 2 ? 't-warn' : 't-ok'}`}>
+                    {d < -2 ? 'Manual Mode (>2d overdue)' : d <= 2 ? 'Auto Window (-2 to +2d)' : 'Active'}
+                  </span>
+                </div>
+                <span style={{ fontSize: 13, color: 'var(--mu)', display: 'block', marginTop: 4 }}>
+                  Expiry ke 2 din baad auto reminder ruk jata hai — yahan se aap manually WhatsApp ya Email (Resend) bhej sakte hain:
+                </span>
+                <div className="acts" style={{ marginTop: 12 }}>
+                  <button className="ob obg" style={{ background: '#25a244', color: '#fff' }} onClick={() => sendAutoRemWa(s)}>
+                    💬 Manual WhatsApp Reminder
+                  </button>
+                  {s.em ? (
+                    <button className="ob obp" onClick={() => sendRenewalReminderEmail(s, false)}>
+                      ✉️ Manual Email Reminder (Resend)
+                    </button>
+                  ) : (
+                    <span style={{ fontSize: 12, color: '#9a3412' }}>Email ID nahi dali hai (Update Details se add karein)</span>
+                  )}
+                </div>
+                {mailStatus && <p style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600, marginTop: 8 }}>{mailStatus}</p>}
+              </div>
+
+              <div className="sc">
+                <div className="sh">Student Note</div>
+                <textarea
+                  rows={4}
+                  placeholder="Write student note here..."
+                  value={s.note || ''}
+                  onChange={(e) => putStudents(students.map((x) => (x.id === s.id ? { ...x, note: e.target.value } : x)))}
+                />
+              </div>
+
+              <div className="sc">
+                <div className="sh">Student Sheet</div>
+                <div className="ir">🟢 Instant preview sheet</div>
+                <div className="ir">🔵 ID card with photo</div>
+                <div className="ir">🟠 Share or download</div>
+                <div className="acts" style={{ marginTop: 14 }}>
+                  <button className="ob obp" onClick={() => { setPayId(s.id); setIcMode(true); setView('pay'); }}>👁 Preview ID Card</button>
+                  <button className="ob obb" onClick={() => downloadOrSharePdf(s, false)}>⬇ Download Receipt</button>
+                </div>
+              </div>
+
+              <div className="sc">
+                <div className="sh">
+                  <span>Fee</span>
+                  <span style={{ color: 'var(--tx)' }}>{rup(dueSum + penSum)}</span>
+                </div>
+                <div className="spb" style={{ background: isInactive ? '#f1f5f9' : late ? '#fde8e8' : '#e8f5e9', color: isInactive ? '#475569' : late ? '#7a1f1f' : '#166534' }}>
+                  {isInactive ? '⏸ Student is currently Inactive / Deactivated.' : late ? `⚠ ${-d} days late.` : `✓ Active · ${d} days left.`}
+                </div>
+                <div className="acts" style={{ marginTop: 14 }}>
+                  <button
+                    className="ob obp"
+                    onClick={() => {
+                      const amt = (dueSum || s.fee) + penSum;
+                      const updated = {
+                        ...s,
+                        st: 'ok',
+                        exp: Math.max(s.exp, Date.now()) + 30 * D,
+                        paid: [...(s.paid || []), { d: Date.now(), amt, mode: 'Cash' }],
+                        pens: [],
+                      };
+                      putStudents(students.map((x) => (x.id === s.id ? updated : x)));
+                      sendConfirmReceiptEmail(updated, true);
+                      setPayId(s.id);
+                      setIcMode(false);
+                      setView('pay');
+                    }}
+                  >
+                    💳 Collect Fee
+                  </button>
+                  <button
+                    className="ob obr"
+                    onClick={() => {
+                      const val = +prompt('Enter Penalty Amount (₹):');
+                      if (val > 0) {
+                        putStudents(students.map((x) => (x.id === s.id ? { ...x, pens: [...(x.pens || []), { d: Date.now(), amt: val }] } : x)));
+                      }
+                    }}
+                  >
+                    ⚖ Add Penalty
+                  </button>
+                  <button
+                    className="ob obb"
+                    onClick={() => {
+                      const updated = {
+                        ...s,
+                        st: 'ok',
+                        exp: Math.max(s.exp, Date.now()) + 30 * D,
+                        paid: [...(s.paid || []), { d: Date.now(), amt: s.fee, mode: 'UPI' }],
+                      };
+                      putStudents(students.map((x) => (x.id === s.id ? updated : x)));
+                      sendConfirmReceiptEmail(updated, true);
+                      setPayId(s.id);
+                      setIcMode(false);
+                      setView('pay');
+                    }}
+                  >
+                    🔁 Student Renewal
+                  </button>
+                </div>
+              </div>
+
+              <div className="sc">
+                <div className="sh">Send Message</div>
+                <textarea id="spmsg_box" placeholder={`Type your message for ${s.n}`} style={{ minHeight: 110 }} />
+                <div className="chips">
+                  <button
+                    className="ch"
+                    onClick={() => {
+                      document.getElementById('spmsg_box').value = `Hello ${s.n}, welcome to ${lib?.name || 'our library'}! Your shift is ${s.s} and seat no is ${s.seat || '-'}.`;
+                    }}
+                  >
+                    🎉 Welcome Message
+                  </button>
+                  <button
+                    className="ch"
+                    onClick={() => {
+                      document.getElementById('spmsg_box').value = `Hello ${s.n}, your seat number is ${s.seat || '-'} (${s.s}).`;
+                    }}
+                  >
+                    💺 Seat No
+                  </button>
+                  <button
+                    className="ch"
+                    onClick={() => {
+                      document.getElementById('spmsg_box').value = `Hello ${s.n}, your library fee of ${inr(s.fee)} is due on ${fd(s.exp)}. Thank you.`;
+                    }}
+                  >
+                    👍 Fee Reminder
+                  </button>
+                </div>
+                <div className="acts" style={{ justifyContent: 'flex-end' }}>
+                  <button
+                    className="ob obb"
+                    onClick={() => {
+                      const msg = document.getElementById('spmsg_box').value.trim();
+                      if (msg) window.open(`https://wa.me/${toWa91(s.p)}?text=${encodeURIComponent(msg)}`, '_blank');
+                    }}
+                  >
+                    💬 Send Message
+                  </button>
+                </div>
+              </div>
+            </>
           );
         })()}
 
