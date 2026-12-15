@@ -511,7 +511,7 @@ export default function App() {
     startSession(u);
   };
 
-  // Automated Email via Supabase Edge Function (`send-library-email`) + Resend (Confirmation / Renewal Receipt)
+  // Automated Email via Supabase Edge Function (`send-library-email`) + Resend (Text + Attached Receipt PDF)
   const sendConfirmReceiptEmail = async (s, autoMode = false) => {
     if (!s || !s.em) return;
     if (autoMode && cfg.emailAuto?.autoOnConfirm === false) return;
@@ -520,10 +520,17 @@ export default function App() {
     const rc = '#R' + String(lp.d).slice(-6);
     const dt = new Date(lp.d).toLocaleDateString('en-IN');
     const vt = new Date(s.exp).toLocaleDateString('en-IN');
-    const L = lib || { name: 'Library', addr: '', mob: '', pol: 'NO REFUND' };
+    const L = lib || { name: 'Library', addr: '', mob: '', pol: 'NO REFUND: Fees once paid are non-refundable.' };
 
-    setMailStatus(`Sending automatic receipt email to ${s.em}...`);
+    setMailStatus(`Generating receipt PDF & sending email to ${s.em}...`);
     try {
+      const c = await buildReceiptCanvas(s);
+      const pdf = new jsPDF({ unit: 'mm', format: 'a5' });
+      pdf.addImage(c.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, 148, 210);
+      const dataUri = pdf.output('datauristring');
+      const pdfBase64 = dataUri.split(',')[1] || '';
+      const pdfFilename = `Receipt-${s.sid || 'student'}.pdf`;
+
       const res = await fetch(`${SB_URL}/functions/v1/send-library-email`, {
         method: 'POST',
         headers: {
@@ -543,16 +550,18 @@ export default function App() {
           libraryName: L.name,
           libraryAddress: L.addr || '',
           libraryMobile: L.mob || '',
-          policy: L.pol || '',
+          policy: L.pol || 'NO REFUND: Fees once paid are non-refundable.',
+          libraryLogo: L.logo || '',
+          pdfBase64,
+          pdfFilename,
         }),
       });
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      setMailStatus(`Receipt email sent automatically to ${s.em} ✓`);
+      setMailStatus(`Receipt PDF + Email sent automatically to ${s.em} ✓`);
     } catch (err) {
       setMailStatus(`Auto email failed (${err.message}). Check Supabase Edge Function & RESEND_API_KEY.`);
     }
   };
-
   // Send Renewal Reminder Email via Resend (used for -2 to +2 day auto window & manual profile button)
   const sendRenewalReminderEmail = async (s, isAuto = false) => {
     if (!s || !s.em) return;
