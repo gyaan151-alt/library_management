@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { jsPDF } from 'jspdf';
 
 const D = 86400000;
@@ -140,8 +140,8 @@ export default function App() {
   const [students, setStudents] = useState([]);
   const [cfg, setCfg] = useState(blankCfg());
 
-  const [view, setView] = useState('auth'); // dash | list | add | acc | sub | pay | setup | sp | wa | bk | lock | super
-  const [subTab, setSubTab] = useState(''); // subs | shift | lock | pk | mgr | exp | dev | req | trial | enq | seat | att | qr | eb | sup | emailcfg
+  const [view, setView] = useState('auth');
+  const [subTab, setSubTab] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [mailStatus, setMailStatus] = useState('');
 
@@ -189,7 +189,7 @@ export default function App() {
   });
   const [addErr, setAddErr] = useState('');
 
-  // Subscription & Super Admin
+  // Subscription, Super Admin & Google Backup Failover states
   const [selPlan, setSelPlan] = useState('y2900');
   const [utrInp, setUtrInp] = useState('');
   const [actCodeInp, setActCodeInp] = useState('');
@@ -197,6 +197,13 @@ export default function App() {
   const [saList, setSaList] = useState([]);
   const [saFilter, setSaFilter] = useState('all');
   const [saQ, setSaQ] = useState('');
+  const [saBackupEmail, setSaBackupEmail] = useState(() => localStorage.getItem('lm_sa_backup_email') || '');
+  const [saBackupEmailInp, setSaBackupEmailInp] = useState(() => localStorage.getItem('lm_sa_backup_email') || '');
+  const [saBackupStatus, setSaBackupStatus] = useState('');
+  const [saOfflineMode, setSaOfflineMode] = useState(false);
+  const [saAllStudentsMap, setSaAllStudentsMap] = useState({});
+  const [saSelectedLibStudents, setSaSelectedLibStudents] = useState(null);
+  const [dashBackupOpen, setDashBackupOpen] = useState(false);
 
   // Sub-page forms & Auto-Reminder Trackers
   const [seatShiftIdx, setSeatShiftIdx] = useState(0);
@@ -220,7 +227,6 @@ export default function App() {
   const role = me?.role === 'owner' ? 'admin' : 'mgr';
   const isTrialEligible = me && cfg?.sub && !cfg.sub.trialUsed && (!cfg.sub.exp || cfg.sub.plan === 'Not Started');
 
-  // Persist helpers
   const saveAcc = (next) => {
     setAcc(next);
     localStorage.setItem('lm_accounts', JSON.stringify(next));
@@ -288,14 +294,18 @@ export default function App() {
     }
   };
 
-  // Auto-sync latest student form submissions from Supabase in background
+  // Auto-sync latest student form submissions from Supabase in background (with Offline Failover detection)
   useEffect(() => {
     if (!me || !['list', 'sp', 'dash', 'sub'].includes(view)) return;
     fetch(`${SB_URL}/rest/v1/saas_students?lib_id=eq.${encodeURIComponent(me.libId)}&select=students_json`, {
       headers: sbHeaders(),
     })
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error('Offline');
+        return r.json();
+      })
       .then((rows) => {
+        setSaOfflineMode(false);
         if (rows?.[0]?.students_json) {
           const cloudS = JSON.parse(rows[0].students_json);
           if (Array.isArray(cloudS) && cloudS.length && JSON.stringify(cloudS) !== JSON.stringify(students)) {
@@ -304,10 +314,119 @@ export default function App() {
           }
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        setSaOfflineMode(true);
+      });
   }, [me, view]);
 
-  // Mark Admission Payment (Cash / UPI) — records payment ONLY, keeps student in Pending Verification
+  // Send Backup JSON to Connected Google / Gmail Account (Works from Dashboard & Super Admin)
+  const sendGoogleBackupEmail = async (targetEmail, isMaster = false) => {
+    const email = (targetEmail || saBackupEmail || '').trim();
+    if (!email || !email.includes('@')) {
+      setSaBackupStatus('Please enter a valid Gmail ID first.');
+      return;
+    }
+    setSaBackupStatus(`Sending backup file to ${email}...`);
+    try {
+      const backupPayload = isMaster
+        ? {
+            app: 'library-manager-saas-master',
+            backupEmail: email,
+            createdAt: Date.now(),
+            libraries: saList,
+            studentsMap: saAllStudentsMap,
+          }
+        : {
+            v: 1,
+            app: 'library-manager',
+            backupEmail: email,
+            at: Date.now(),
+            students,
+            lib,
+            cfg,
+          };
+      const jsonStr = JSON.stringify(backupPayload, null, 2);
+      const b64 = btoa(unescape(encodeURIComponent(jsonStr)));
+      const fileName = isMaster
+        ? `LibrarySaaS-MasterBackup-${new Date().toISOString().slice(0, 10)}.json`
+        : `${(lib?.name || 'Library').replace(/\s+/g, '-')}-Backup-${new Date().toISOString().slice(0, 10)}.json`;
+
+      const res = await fetch(`${SB_URL}/functions/v1/send-library-email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${SB_KEY}` },
+        body: JSON.stringify({
+          to: email,
+          studentName: lib?.owner || 'Admin',
+          studentId: isMaster ? 'MASTER-BACKUP' : 'LIB-BACKUP',
+          receiptNo: 'BACKUP-' + new Date().toISOString().slice(0, 10),
+          date: new Date().toLocaleDateString('en-IN'),
+          shift: isMaster ? `Total Libraries: ${saList.length}` : `Total Students: ${students.length}`,
+          seat: 'Google Cloud Failover',
+          feePaid: 'Complete Database Backup',
+          validTill: 'Safe Copy Attached',
+          libraryName: isMaster ? 'Library Manager SaaS Master Backup' : `${lib?.name || 'Library'} — Backup`,
+          libraryAddress: lib?.addr || 'Automated Google Backup',
+          libraryMobile: lib?.mob || SUPER_ADMIN_MOB,
+          policy: 'Keep this JSON file safe in your Gmail / Google Drive. You can load it into Dashboard anytime even if servers are down.',
+          pdfBase64: b64,
+          pdfFilename: fileName,
+        }),
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      setSaBackupStatus(`Backup file sent to ${email} ✓`);
+    } catch (err) {
+      setSaBackupStatus(`Email failed (${err.message}). Use Download Backup JSON below.`);
+    }
+  };
+
+  // Super Admin Loader with Offline Google Backup Failover
+  const loadSuperAdminList = async () => {
+    try {
+      const [libRes, stuRes] = await Promise.all([
+        fetch(`${SB_URL}/rest/v1/saas_libraries?select=*&order=updated_at.desc`, { headers: sbHeaders() }),
+        fetch(`${SB_URL}/rest/v1/saas_students?select=lib_id,students_json`, { headers: sbHeaders() }),
+      ]);
+      if (!libRes.ok) throw new Error('Server unreachable');
+      const rows = await libRes.json();
+      const stuRows = stuRes.ok ? await stuRes.json() : [];
+      const stuMap = {};
+      (stuRows || []).forEach((r) => {
+        try {
+          stuMap[r.lib_id] = JSON.parse(r.students_json || '[]');
+        } catch {
+          stuMap[r.lib_id] = [];
+        }
+      });
+      setSaList(rows || []);
+      setSaAllStudentsMap(stuMap);
+      setSaOfflineMode(false);
+      localStorage.setItem(
+        'lm_sa_google_failover_cache',
+        JSON.stringify({ savedAt: Date.now(), libraries: rows || [], studentsMap: stuMap })
+      );
+    } catch {
+      try {
+        const cached = JSON.parse(localStorage.getItem('lm_sa_google_failover_cache') || 'null');
+        if (cached?.libraries) {
+          setSaList(cached.libraries);
+          setSaAllStudentsMap(cached.studentsMap || {});
+          setSaOfflineMode(true);
+          setSaBackupStatus(`Server offline — Loaded Google Backup cache (${new Date(cached.savedAt).toLocaleString('en-IN')})`);
+        }
+      } catch {}
+    }
+  };
+
+  const updateSuperLib = async (libId, patch) => {
+    const updated = saList.map((item) => (item.lib_id === libId ? { ...item, ...patch, updated_at: Date.now() } : item));
+    setSaList(updated);
+    await fetch(`${SB_URL}/rest/v1/saas_libraries?lib_id=eq.${encodeURIComponent(libId)}`, {
+      method: 'PATCH',
+      headers: sbHeaders(),
+      body: JSON.stringify({ ...patch, updated_at: Date.now() }),
+    }).catch(() => {});
+  };
+
   const markAdmissionPayment = (stu, mode) => {
     if (!stu) return;
     const collector = role === 'mgr' ? (me?.name || 'Manager') : 'Owner';
@@ -327,7 +446,6 @@ export default function App() {
     setStatusMsg(`${mode} payment received ✓ — Main Admin verification ke liye save ho gaya hai.`);
   };
 
-  // Toggle Student Active / Inactive
   const toggleStudentActive = (stu) => {
     if (!stu) return;
     const isCurrentlyInactive = stu.st === 'inactive';
@@ -361,7 +479,6 @@ export default function App() {
     }
   };
 
-  // Start user session
   const startSession = (u) => {
     setMe(u);
     localStorage.setItem('lm_session', u.id);
@@ -429,7 +546,6 @@ export default function App() {
     setView('auth');
   };
 
-  // Seat occupancy helpers
   const occ = (sh, seatNum) => {
     const match = (x) => String(x.seat) === String(seatNum) && (x.s === sh || /^Full/.test(x.s) || /^Full/.test(sh));
     return (
@@ -444,7 +560,6 @@ export default function App() {
     return !!o && o.id !== skipId;
   };
 
-  // Auto-pick first free seat on Add view
   useEffect(() => {
     if (view === 'add') {
       let first = '';
@@ -458,7 +573,6 @@ export default function App() {
     }
   }, [view, addForm.s, cfg.seats, students]);
 
-  // Auth Handlers
   const handleLogin = () => {
     const m = clean10(authForm.lmb);
     const u = acc.users.find((x) => x.mobile === m && x.pw === authForm.lpw);
@@ -511,7 +625,6 @@ export default function App() {
     startSession(u);
   };
 
-  // Automated Email via Supabase Edge Function (`send-library-email`) + Resend (Text + Attached Receipt PDF)
   const sendConfirmReceiptEmail = async (s, autoMode = false) => {
     if (!s || !s.em) return;
     if (autoMode && cfg.emailAuto?.autoOnConfirm === false) return;
@@ -562,7 +675,7 @@ export default function App() {
       setMailStatus(`Auto email failed (${err.message}). Check Supabase Edge Function & RESEND_API_KEY.`);
     }
   };
-  // Send Renewal Reminder Email via Resend (used for -2 to +2 day auto window & manual profile button)
+
   const sendRenewalReminderEmail = async (s, isAuto = false) => {
     if (!s || !s.em) return;
     const d = daysLeft(s.exp);
@@ -610,7 +723,6 @@ export default function App() {
     }
   };
 
-  // Auto-trigger Resend Email for students strictly in [-2, +2] day window once per day
   useEffect(() => {
     if (!me || role !== 'admin' || cfg.emailAuto?.autoRenewalRem === false) return;
     const todayStr = new Date().toISOString().slice(0, 10);
@@ -627,7 +739,6 @@ export default function App() {
     });
   }, [me, role, students, cfg.emailAuto?.autoRenewalRem]);
 
-  // Next ID generator
   const nextStudentId = (curLib) => {
     const target = curLib || lib;
     if (!target) return '';
@@ -637,7 +748,6 @@ export default function App() {
     return (updated.pre || 'LIB') + '-' + String(nextSeq).padStart(4, '0');
   };
 
-  // Save New Student
   const handleSaveStudent = () => {
     const n = String(addForm.n || '').trim();
     const rawDigits = String(addForm.p || '').replace(/\D/g, '');
@@ -706,7 +816,6 @@ export default function App() {
     setView('pay');
   };
 
-  // Receipt Canvas & PDF
   const buildReceiptCanvas = (s) => {
     return new Promise((resolve) => {
       const L = lib || { name: 'Library', addr: '', mob: '', pol: '' };
@@ -888,7 +997,6 @@ export default function App() {
     });
   };
 
-  // ID Card Canvas
   const buildIdCardUrl = (s) => {
     return new Promise((resolve) => {
       const L = lib || { name: 'Library', addr: '' };
@@ -1032,7 +1140,6 @@ export default function App() {
     }
   };
 
-  // Cloud Restore
   const restoreStudentsFromCloud = async () => {
     if (!me) return;
     setStatusMsg('Fetching student database from cloud...');
@@ -1055,28 +1162,7 @@ export default function App() {
     }
   };
 
-  // Super Admin Loader
-  const loadSuperAdminList = async () => {
-    try {
-      const res = await fetch(`${SB_URL}/rest/v1/saas_libraries?select=*&order=updated_at.desc`, {
-        headers: sbHeaders(),
-      });
-      const rows = await res.json();
-      setSaList(rows || []);
-    } catch {}
-  };
-
-  const updateSuperLib = async (libId, patch) => {
-    const updated = saList.map((item) => (item.lib_id === libId ? { ...item, ...patch, updated_at: Date.now() } : item));
-    setSaList(updated);
-    await fetch(`${SB_URL}/rest/v1/saas_libraries?lib_id=eq.${encodeURIComponent(libId)}`, {
-      method: 'PATCH',
-      headers: sbHeaders(),
-      body: JSON.stringify({ ...patch, updated_at: Date.now() }),
-    }).catch(() => {});
-  };
-
-  // PUBLIC STUDENT SELF-FILL FORM SCREEN (?sform=...) -> DIRECT AUTO-SAVE TO SUPABASE DB
+  // PUBLIC STUDENT SELF-FILL FORM SCREEN (?sform=...)
   if (sformParam && sformData) {
     const submitFormToCloud = async () => {
       if (!sformData.par?.trim() || !sformData.dob || !sformData.a?.trim()) {
@@ -1163,19 +1249,14 @@ export default function App() {
                   {sformErr}
                 </div>
               )}
-
               <label>Parent / Guardian Name *</label>
               <input value={sformData.par || ''} onChange={(e) => setSformData({ ...sformData, par: e.target.value })} />
-
               <label>Parent Mobile (10 digits)</label>
               <input type="tel" maxLength={10} value={sformData.parp || ''} onChange={(e) => setSformData({ ...sformData, parp: e.target.value })} />
-
               <label>Date of Birth (DOB) *</label>
               <input type="date" value={sformData.dob || ''} onChange={(e) => setSformData({ ...sformData, dob: e.target.value })} />
-
               <label>Full Address *</label>
               <input value={sformData.a || ''} onChange={(e) => setSformData({ ...sformData, a: e.target.value })} />
-
               <label>ID Type</label>
               <select value={sformData.idt || 'Aadhaar'} onChange={(e) => setSformData({ ...sformData, idt: e.target.value })}>
                 <option>Aadhaar</option>
@@ -1183,22 +1264,17 @@ export default function App() {
                 <option>Driving Licence</option>
                 <option>College / School ID</option>
               </select>
-
               <label>ID Number</label>
               <input value={sformData.idn || ''} onChange={(e) => setSformData({ ...sformData, idn: e.target.value })} />
-
               <label>Passport Size Photo</label>
               <input type="file" accept="image/*" onChange={async (e) => e.target.files?.[0] && setSformData({ ...sformData, ph: await imgFit(e.target.files[0], 240) })} />
               {sformData.ph && <img src={sformData.ph} className="pv" alt="" />}
-
               <label>ID Proof - Front Photo</label>
               <input type="file" accept="image/*" onChange={async (e) => e.target.files?.[0] && setSformData({ ...sformData, idf: await imgFit(e.target.files[0], 480) })} />
               {sformData.idf && <img src={sformData.idf} className="pv" alt="" />}
-
               <label>ID Proof - Back Photo</label>
               <input type="file" accept="image/*" onChange={async (e) => e.target.files?.[0] && setSformData({ ...sformData, idb: await imgFit(e.target.files[0], 480) })} />
               {sformData.idb && <img src={sformData.idb} className="pv" alt="" />}
-
               <button
                 className="full g"
                 disabled={sformBusy}
@@ -1214,7 +1290,7 @@ export default function App() {
     );
   }
 
-  // Dashboard Metrics (exclude inactive students from active counts & expected earnings)
+  // Dashboard Metrics
   const now = new Date();
   let actCount = 0, expCount = 0, unpSum = 0, colSum = 0, totSum = 0, pendCount = 0, inactCount = 0;
   students.forEach((s) => {
@@ -1239,7 +1315,6 @@ export default function App() {
     });
   });
 
-  // Strict [-2, +2] Day Window Auto Candidates (2 days before expiry to 2 days after expiry; >2 days shifts to Manual)
   const autoWaWindowList = students
     .filter((s) => s && s.st !== 'temp' && s.st !== 'inactive' && s.p && daysLeft(s.exp) >= -2 && daysLeft(s.exp) <= 2)
     .sort((a, b) => a.exp - b.exp);
@@ -1262,7 +1337,6 @@ export default function App() {
     window.open(`https://wa.me/${toWa91(s.p)}?text=${encodeURIComponent(msg)}`, '_blank');
   };
 
-  // Filtered Students List
   const filteredStudents = students
     .slice()
     .sort((a, b) => a.exp - b.exp)
@@ -1280,7 +1354,193 @@ export default function App() {
       return true;
     });
 
-  // Render Subscription Box
+  // Reusable Google Backup Account & Offline Failover Widget (Used in Dashboard & Super Admin)
+  const renderGoogleBackupWidget = (isMaster = false) => (
+    <div className="card" style={{ borderLeft: '5px solid #2563eb' }}>
+      <div className="row" style={{ alignItems: 'center' }}>
+        <div>
+          <b style={{ fontSize: 16, margin: 0, color: '#1e3a8a' }}>
+            ☁️ Google Backup Account {isMaster ? '(Master Failover)' : '(Server Failover)'}
+          </b>
+          <span style={{ display: 'block', marginTop: 2, fontSize: 13 }}>
+            {saBackupEmail
+              ? `Connected Gmail: ${saBackupEmail}`
+              : 'Apni Backup Gmail ID connect karein taaki server band hone par bhi backup data dashboard mein show ho.'}
+          </span>
+        </div>
+        <span className={`tag ${saBackupEmail ? 't-ok' : 't-warn'}`}>
+          {saBackupEmail ? 'Connected ✓' : 'Not Connected'}
+        </span>
+      </div>
+
+      <label style={{ marginTop: 10 }}>Backup Gmail ID *</label>
+      <div style={{ display: 'flex', gap: 6 }}>
+        <input
+          type="email"
+          placeholder="yourname@gmail.com"
+          value={saBackupEmailInp}
+          onChange={(e) => setSaBackupEmailInp(e.target.value)}
+          style={{ margin: 0, flex: 1 }}
+        />
+        <button
+          className="g"
+          onClick={() => {
+            const em = saBackupEmailInp.trim();
+            if (!em || !em.includes('@')) {
+              setSaBackupStatus('Please enter a valid Gmail address.');
+              return;
+            }
+            setSaBackupEmail(em);
+            localStorage.setItem('lm_sa_backup_email', em);
+            setSaBackupStatus(`Google Backup Account connected: ${em} ✓`);
+          }}
+        >
+          Connect
+        </button>
+      </div>
+
+      <div className="acts" style={{ marginTop: 10 }}>
+        <button
+          style={{ background: '#2563eb' }}
+          onClick={() => sendGoogleBackupEmail(saBackupEmailInp || saBackupEmail, isMaster)}
+        >
+          📧 Send Backup to Gmail Now
+        </button>
+        <button
+          style={{ background: '#0f172a' }}
+          onClick={() => {
+            const backupObj = isMaster
+              ? {
+                  app: 'library-manager-saas-master',
+                  backupEmail: saBackupEmail || saBackupEmailInp,
+                  createdAt: Date.now(),
+                  libraries: saList,
+                  studentsMap: saAllStudentsMap,
+                }
+              : {
+                  v: 1,
+                  app: 'library-manager',
+                  backupEmail: saBackupEmail || saBackupEmailInp,
+                  at: Date.now(),
+                  students,
+                  lib,
+                  cfg,
+                };
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([JSON.stringify(backupObj, null, 2)], { type: 'application/json' }));
+            a.download = isMaster
+              ? `LibrarySaaS-GoogleBackup-${new Date().toISOString().slice(0, 10)}.json`
+              : `library-google-backup-${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+            setSaBackupStatus('Backup JSON downloaded ✓ (Safe to store in Google Drive)');
+          }}
+        >
+          ⬇ Download Backup JSON
+        </button>
+      </div>
+
+      <div style={{ borderTop: '1px dashed var(--bd)', marginTop: 12, paddingTop: 10 }}>
+        <label style={{ margin: '0 0 6px', fontSize: 13 }}>
+          📂 Server Down Failover — Load Backup JSON from Gmail / Google Drive into Dashboard:
+        </label>
+        <input
+          type="file"
+          accept=".json,application/json"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (!f) return;
+            const r = new FileReader();
+            r.onload = () => {
+              try {
+                const parsed = JSON.parse(r.result);
+                if (isMaster) {
+                  if (!Array.isArray(parsed.libraries)) throw new Error('Invalid master backup');
+                  setSaList(parsed.libraries);
+                  setSaAllStudentsMap(parsed.studentsMap || {});
+                  setSaOfflineMode(true);
+                  localStorage.setItem(
+                    'lm_sa_google_failover_cache',
+                    JSON.stringify({
+                      savedAt: parsed.createdAt || Date.now(),
+                      libraries: parsed.libraries,
+                      studentsMap: parsed.studentsMap || {},
+                    })
+                  );
+                  setSaBackupStatus(`✓ Master Backup loaded in dashboard (${parsed.libraries.length} libraries)!`);
+                } else {
+                  if (parsed.app !== 'library-manager' || !Array.isArray(parsed.students)) {
+                    throw new Error('Invalid library backup');
+                  }
+                  setStudents(parsed.students);
+                  if (parsed.lib) setLib(parsed.lib);
+                  if (parsed.cfg) setCfg(parsed.cfg);
+                  if (me) {
+                    localStorage.setItem(`lm_${me.libId}_students`, JSON.stringify(parsed.students));
+                    if (parsed.lib) localStorage.setItem(`lm_${me.libId}_library`, JSON.stringify(parsed.lib));
+                    if (parsed.cfg) localStorage.setItem(`lm_${me.libId}_config`, JSON.stringify(parsed.cfg));
+                  }
+                  setSaOfflineMode(true);
+                  setSaBackupStatus(`✓ Backup loaded in dashboard (${parsed.students.length} students)!`);
+                }
+              } catch {
+                setSaBackupStatus('Invalid backup JSON file.');
+              }
+            };
+            r.readAsText(f);
+          }}
+        />
+        {saOfflineMode && (
+          <button
+            className="full g"
+            style={{ marginTop: 6 }}
+            onClick={async () => {
+              setSaBackupStatus('Syncing backup data back to Cloud Server...');
+              try {
+                if (isMaster) {
+                  for (const item of saList) {
+                    await fetch(`${SB_URL}/rest/v1/saas_libraries`, {
+                      method: 'POST',
+                      headers: sbHeaders(),
+                      body: JSON.stringify(item),
+                    });
+                    const stuArr = saAllStudentsMap[item.lib_id];
+                    if (Array.isArray(stuArr)) {
+                      await fetch(`${SB_URL}/rest/v1/saas_students`, {
+                        method: 'POST',
+                        headers: sbHeaders(),
+                        body: JSON.stringify({
+                          lib_id: item.lib_id,
+                          lib_name: item.lib_name || 'Library',
+                          students_json: JSON.stringify(stuArr),
+                          students_count: stuArr.length,
+                          updated_at: Date.now(),
+                        }),
+                      });
+                    }
+                  }
+                } else if (me) {
+                  syncToCloud(me, students, lib, cfg);
+                }
+                setSaOfflineMode(false);
+                setSaBackupStatus('✓ Backup data synced back to Cloud Server!');
+              } catch {
+                setSaBackupStatus('Server still unreachable. Data remains safely visible offline.');
+              }
+            }}
+          >
+            ☁️ Sync Loaded Backup to Cloud Server
+          </button>
+        )}
+      </div>
+
+      {saBackupStatus && (
+        <p style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600, margin: '8px 0 0' }}>
+          {saBackupStatus}
+        </p>
+      )}
+    </div>
+  );
+
   const renderSubscriptionBox = (locked) => {
     const sb = cfg.sub || { plan: 'Not Started', exp: 0, seatsLimit: 50, trialUsed: false };
     const dl = daysLeft(sb.exp);
@@ -1458,7 +1718,6 @@ export default function App() {
     );
   };
 
-  // Menu Item Helper
   const MenuItem = ({ title, desc, onClick, color = '#7c3aed', badge }) => (
     <div className="card" style={{ borderLeft: `5px solid ${color}`, cursor: 'pointer' }} onClick={onClick}>
       <b style={{ fontSize: 17, margin: 0 }}>
@@ -1472,12 +1731,10 @@ export default function App() {
     <p style={{ fontWeight: 700, color, margin: '16px 4px 6px', letterSpacing: 1 }}>● {title}</p>
   );
 
-  // Selected Student for Profile
   const activeSpStudent = students.find((x) => x.id === spId);
 
   return (
     <>
-      {/* TOP HEADER */}
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           {lib?.logo ? (
@@ -1498,7 +1755,7 @@ export default function App() {
       </header>
 
       <main>
-        {/* 1. AUTH SCREEN (WITH FORGOT PASSWORD / PIN) */}
+        {/* 1. AUTH SCREEN */}
         {(!me || view === 'auth') && (
           <div className="card">
             <b style={{ fontSize: 20 }}>
@@ -1669,20 +1926,45 @@ export default function App() {
         {/* 3. DASHBOARD VIEW (MAIN ADMIN ONLY) */}
         {me && view === 'dash' && role === 'admin' && (
           <>
-            {/* Backup Banner */}
+            {/* OFFLINE / SERVER DOWN BANNER ON DASHBOARD */}
+            {saOfflineMode && (
+              <div className="card" style={{ background: '#fff7ed', border: '2px solid #f97316', color: '#9a3412' }}>
+                <span className="tag t-warn">⚠️ Server Unreachable · Google Backup Failover Mode</span>
+                <b style={{ fontSize: 16, marginTop: 6, color: '#7c2d12' }}>
+                  Showing Offline / Google Backup Data in Dashboard
+                </b>
+                <span style={{ fontSize: 13, color: '#9a3412', display: 'block', marginTop: 3 }}>
+                  Main cloud server abhi respond nahi kar raha hai, isliye aapka saved backup data dashboard par dikh raha hai.
+                </span>
+              </div>
+            )}
+
+            {/* GOOGLE BACKUP & DATA BACKUP BAR IN DASHBOARD */}
             <div
-              onClick={() => setView('bk')}
+              onClick={() => setDashBackupOpen(!dashBackupOpen)}
               style={{
-                display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px',
-                borderRadius: 24, marginBottom: 10, cursor: 'pointer', fontSize: 15,
-                background: '#fdeeee', color: '#7a3b3b',
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '14px 16px',
+                borderRadius: 20, marginBottom: 10, cursor: 'pointer', fontSize: 15,
+                background: saBackupEmail ? '#eff6ff' : '#fdeeee',
+                border: `1.5px solid ${saBackupEmail ? '#93c5fd' : '#fca5a5'}`,
+                color: saBackupEmail ? '#1e3a8a' : '#7a3b3b',
               }}
             >
-              <span style={{ fontSize: 22, color: '#dc2626' }}>⚠</span>
-              <span style={{ color: '#7a3b3b', fontSize: 15 }}>
-                Backup your data. <u style={{ fontWeight: 700 }}>Download / Restore</u>
-              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span style={{ fontSize: 22 }}>{saBackupEmail ? '☁️' : '⚠'}</span>
+                <div>
+                  <b style={{ fontSize: 15, margin: 0, display: 'block' }}>
+                    {saBackupEmail ? `Google Backup Connected (${saBackupEmail})` : 'Connect Google Backup Account'}
+                  </b>
+                  <span style={{ fontSize: 12 }}>
+                    {saBackupEmail ? 'Tap to send backup to Gmail or load backup file' : 'Add Backup Gmail ID for server failover protection'}
+                  </span>
+                </div>
+              </div>
+              <span style={{ fontWeight: 700, fontSize: 13 }}>{dashBackupOpen ? '▲' : '▼'}</span>
             </div>
+
+            {dashBackupOpen && renderGoogleBackupWidget(false)}
 
             {/* SEPARATE SECTION 1: AUTO EMAIL RENEWAL REMINDER (-2 TO +2 DAYS VIA RESEND) */}
             <div className="card" style={{ borderLeft: '5px solid #7c3aed' }}>
@@ -1889,7 +2171,6 @@ export default function App() {
 
               return (
                 <>
-                  {/* AVAILABLE SEAT & SHIFT */}
                   <div className="card">
                     <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--mu)', letterSpacing: 0.6, marginBottom: 10 }}>
                       AVAILABLE SEAT &amp; SHIFT
@@ -1943,7 +2224,6 @@ export default function App() {
                     ))}
                   </div>
 
-                  {/* FEE COLLECTIONS LINE GRAPH */}
                   <div className="card" style={{ textAlign: 'center' }}>
                     <b style={{ fontSize: 18, marginBottom: 8 }}>Fee collections</b>
                     {feeDates.length > 0 ? (
@@ -1984,7 +2264,6 @@ export default function App() {
                     )}
                   </div>
 
-                  {/* STUDENT STATUS BAR CHART */}
                   <div className="card" style={{ textAlign: 'center' }}>
                     <b style={{ fontSize: 18, marginBottom: 8 }}>Student Status Overview</b>
                     <svg viewBox="0 0 320 175" style={{ width: '100%', height: 'auto' }}>
@@ -2014,7 +2293,6 @@ export default function App() {
                     </svg>
                   </div>
 
-                  {/* SHIFT-WISE STUDENT DONUT CHART */}
                   <div className="card" style={{ textAlign: 'center' }}>
                     <b style={{ fontSize: 18, marginBottom: 10 }}>Shift-wise student</b>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, textAlign: 'left', fontSize: 12, marginBottom: 14 }}>
@@ -2043,7 +2321,6 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* PAID VS UNPAID FEES PIE CHART */}
                   <div className="card" style={{ textAlign: 'center' }}>
                     <b style={{ fontSize: 18, marginBottom: 10 }}>Paid vs Unpaid Fees</b>
                     <div style={{ display: 'flex', justifyContent: 'center', gap: 18, fontSize: 13, fontWeight: 600, marginBottom: 14 }}>
@@ -2375,6 +2652,12 @@ export default function App() {
                   onClick={() => setView('wa')}
                 />
                 <MenuItem
+                  title="Google Backup & Restore"
+                  desc={saBackupEmail ? `Connected: ${saBackupEmail}` : 'Connect Gmail backup & download/restore JSON'}
+                  color="#2563eb"
+                  onClick={() => setView('bk')}
+                />
+                <MenuItem
                   title="Subscription"
                   badge={
                     <span className={`tag ${daysLeft(cfg.sub?.exp || 0) >= 0 ? 't-ok' : 't-bad'}`}>
@@ -2421,7 +2704,7 @@ export default function App() {
             {me.mobile === SUPER_ADMIN_MOB && (
               <MenuItem
                 title="Super Admin Master Panel"
-                desc="Manage all client libraries, trials & expiries"
+                desc="Manage all client libraries, trials & Google Backup"
                 color="#111827"
                 onClick={() => { setView('super'); loadSuperAdminList(); }}
               />
@@ -2438,7 +2721,6 @@ export default function App() {
 
             {subTab === 'subs' && role === 'admin' && renderSubscriptionBox(false)}
 
-            {/* SHIFTS */}
             {subTab === 'shift' && (
               <>
                 <div className="card">
@@ -2498,7 +2780,6 @@ export default function App() {
               </>
             )}
 
-            {/* LOCKERS */}
             {subTab === 'lock' && (
               <>
                 <div className="card">
@@ -2582,7 +2863,6 @@ export default function App() {
               </>
             )}
 
-            {/* PACKAGES */}
             {subTab === 'pk' && (
               <>
                 <div className="card">
@@ -2622,7 +2902,6 @@ export default function App() {
               </>
             )}
 
-            {/* MANAGERS */}
             {subTab === 'mgr' && role === 'admin' && (
               <>
                 <div className="card" style={{ background: '#e0f2fe' }}>
@@ -2677,7 +2956,6 @@ export default function App() {
               </>
             )}
 
-            {/* LIBRARY EXPENSES */}
             {subTab === 'exp' && (() => {
               const tt = (cfg.ex || []).reduce((sum, e) => {
                 const d = new Date(e.d);
@@ -2728,7 +3006,6 @@ export default function App() {
               );
             })()}
 
-            {/* LOGGED IN DEVICES */}
             {subTab === 'dev' && (
               <>
                 <div className="card" style={{ background: '#f8fafc' }}>
@@ -2763,7 +3040,6 @@ export default function App() {
               </>
             )}
 
-            {/* ADMISSION REQUESTS (VERIFICATION — MAIN ADMIN ONLY) */}
             {subTab === 'req' && role === 'admin' && (() => {
               const rq = students.filter((s) => s.st === 'temp');
               return (
@@ -2860,7 +3136,6 @@ export default function App() {
               );
             })()}
 
-            {/* TRIAL STUDENTS */}
             {subTab === 'trial' && (
               <>
                 <div className="card">
@@ -2912,7 +3187,6 @@ export default function App() {
               </>
             )}
 
-            {/* ENQUIRY STUDENTS */}
             {subTab === 'enq' && (
               <>
                 <div className="card">
@@ -2954,7 +3228,6 @@ export default function App() {
               </>
             )}
 
-            {/* SEAT MAP */}
             {subTab === 'seat' && (() => {
               const sh = cfg.sh[seatShiftIdx]?.n || '';
               const selOcc = selSeatNum ? occ(sh, selSeatNum) : null;
@@ -3008,7 +3281,6 @@ export default function App() {
               );
             })()}
 
-            {/* DAILY ATTENDANCE */}
             {subTab === 'att' && (() => {
               const rec = cfg.att?.[attDate] || {};
               const actS = students.filter((s) => s.st !== 'temp' && s.st !== 'inactive');
@@ -3057,7 +3329,6 @@ export default function App() {
               );
             })()}
 
-            {/* ADMISSION & BOOKING QR */}
             {subTab === 'qr' && (() => {
               const link = window.location.origin;
               const qimg = `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${encodeURIComponent(link)}`;
@@ -3074,7 +3345,6 @@ export default function App() {
               );
             })()}
 
-            {/* E-BOOKS & NEWSPAPERS */}
             {subTab === 'eb' && (
               <>
                 <div className="card">
@@ -3124,7 +3394,6 @@ export default function App() {
               </>
             )}
 
-            {/* CONTACT SUPPORT */}
             {subTab === 'sup' && (
               <div className="card">
                 <b style={{ fontSize: 19 }}>🎧 Contact Us &amp; Support</b>
@@ -3153,7 +3422,6 @@ export default function App() {
               </div>
             )}
 
-            {/* AUTO EMAIL CONFIG */}
             {subTab === 'emailcfg' && (
               <div className="card">
                 <b style={{ fontSize: 18 }}>✉️ Automatic Email Setup (Resend + Supabase)</b>
@@ -3560,7 +3828,6 @@ export default function App() {
                 )}
               </div>
 
-              {/* MANUAL RENEWAL REMINDER (EMAIL & WHATSAPP) IN PROFILE */}
               <div className="sc">
                 <div className="sh">
                   <span>Manual Renewal Reminder</span>
@@ -3586,7 +3853,6 @@ export default function App() {
                 {mailStatus && <p style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600, marginTop: 8 }}>{mailStatus}</p>}
               </div>
 
-              {/* STUDENT NOTE */}
               <div className="sc">
                 <div className="sh">Student Note</div>
                 <textarea
@@ -3597,7 +3863,6 @@ export default function App() {
                 />
               </div>
 
-              {/* STUDENT SHEET */}
               <div className="sc">
                 <div className="sh">Student Sheet</div>
                 <div className="ir">🟢 Instant preview sheet</div>
@@ -3609,7 +3874,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* FEE & RENEWAL BOX */}
               <div className="sc">
                 <div className="sh">
                   <span>Fee</span>
@@ -3671,7 +3935,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* SEND MESSAGE BOX */}
               <div className="sc">
                 <div className="sh">Send Message</div>
                 <textarea id="spmsg_box" placeholder={`Type your message for ${s.n}`} style={{ minHeight: 110 }} />
@@ -3912,67 +4175,73 @@ export default function App() {
           </>
         )}
 
-        {/* 12. BACKUP & RESTORE */}
+        {/* 12. GOOGLE BACKUP & RESTORE VIEW */}
         {me && view === 'bk' && (
           <>
-            <div className="card">
-              <b style={{ fontSize: 20 }}>Backup &amp; Restore</b>
-              <span>Download a JSON backup file or restore from an existing backup file.</span>
-              <div className="acts">
-                <button
-                  onClick={() => {
-                    const data = JSON.stringify({ v: 1, app: 'library-manager', at: Date.now(), students, lib, cfg });
-                    const a = document.createElement('a');
-                    a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
-                    a.download = `library-backup-${new Date().toISOString().slice(0, 10)}.json`;
-                    a.click();
-                  }}
-                >
-                  Download Backup File
-                </button>
-              </div>
-              <label style={{ display: 'block', marginTop: 12 }}>Restore from backup file</label>
-              <input
-                type="file"
-                accept=".json,application/json"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (!f) return;
-                  const r = new FileReader();
-                  r.onload = () => {
-                    try {
-                      const d = JSON.parse(r.result);
-                      if (d.app !== 'library-manager') throw new Error();
-                      if (d.students) putStudents(d.students);
-                      if (d.lib) putLib(d.lib);
-                      if (d.cfg) putCfg(d.cfg);
-                      setStatusMsg(`Restored ✓ ${d.students?.length || 0} students.`);
-                    } catch {
-                      setStatusMsg('Invalid backup file.');
-                    }
-                  };
-                  r.readAsText(f);
-                }}
-              />
-              {statusMsg && <p style={{ fontSize: 13, color: 'var(--ok)' }}>{statusMsg}</p>}
-            </div>
+            {renderGoogleBackupWidget(false)}
             <button className="full" style={{ background: '#a65a66' }} onClick={() => setView(role === 'admin' ? 'dash' : 'list')}>
               Back
             </button>
           </>
         )}
 
-        {/* 13. SUPER ADMIN MASTER PANEL */}
+        {/* 13. SUPER ADMIN MASTER PANEL WITH GOOGLE BACKUP & OFFLINE FAILOVER */}
         {view === 'super' && (
           <>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <button style={{ background: '#a65a66' }} onClick={() => setView(me ? 'acc' : 'auth')}>‹ Exit Master Panel</button>
+              <button style={{ background: '#a65a66' }} onClick={() => { setSaSelectedLibStudents(null); setView(me ? 'acc' : 'auth'); }}>
+                ‹ Exit Master Panel
+              </button>
               <button onClick={loadSuperAdminList}>🔄 Refresh Live</button>
             </div>
+
+            {saOfflineMode && (
+              <div className="card" style={{ background: '#fff7ed', border: '2px solid #f97316', color: '#9a3412' }}>
+                <span className="tag t-warn">⚠️ Server Unreachable · Google Backup Failover Mode</span>
+                <b style={{ fontSize: 17, marginTop: 6, color: '#7c2d12' }}>
+                  Showing Offline Backup Data in Dashboard
+                </b>
+                <span style={{ fontSize: 13, color: '#9a3412', display: 'block', marginTop: 4 }}>
+                  Main cloud server abhi respond nahi kar raha hai, isliye aapka connected Google Backup data dashboard par show ho raha hai.
+                </span>
+              </div>
+            )}
+
+            {renderGoogleBackupWidget(true)}
+
+            {saSelectedLibStudents && (
+              <div className="card" style={{ background: '#f8fafc', border: '1.5px solid #93c5fd' }}>
+                <div className="row">
+                  <div>
+                    <b style={{ fontSize: 17, margin: 0 }}>
+                      📋 {saSelectedLibStudents.libName} — Students ({saSelectedLibStudents.list.length})
+                    </b>
+                    <span>Showing backup student records</span>
+                  </div>
+                  <button className="o" onClick={() => setSaSelectedLibStudents(null)}>Close ✕</button>
+                </div>
+                <div style={{ marginTop: 10, maxHeight: 320, overflowY: 'auto' }}>
+                  {saSelectedLibStudents.list.length > 0 ? (
+                    saSelectedLibStudents.list.map((st, i) => (
+                      <div key={st.id || i} style={{ borderTop: '1px dashed var(--bd)', padding: '8px 0', fontSize: 13 }}>
+                        <b style={{ fontSize: 14, display: 'inline', margin: 0 }}>{st.n}</b> ({st.sid || '-'}) · 📞 {st.p}
+                        <br />
+                        <span style={{ color: 'var(--mu)' }}>
+                          Shift: {st.s} · Seat: {st.seat || '-'} · Fee: {inr(st.fee)} · Valid till: {st.exp ? new Date(st.exp).toLocaleDateString('en-IN') : '-'}
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <span>No student records saved in backup for this library.</span>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="card">
               <input placeholder="Search library name, owner or mobile..." value={saQ} onChange={(e) => setSaQ(e.target.value)} />
               <select value={saFilter} onChange={(e) => setSaFilter(e.target.value)}>
-                <option value="all">All Libraries</option>
+                <option value="all">All Libraries ({saList.length})</option>
                 <option value="trial">On Free Trial</option>
                 <option value="exp">Expired / Locked</option>
               </select>
@@ -3988,6 +4257,7 @@ export default function App() {
               })
               .map((x) => {
                 const dl = daysLeft(x.exp || 0);
+                const cachedStuList = saAllStudentsMap[x.lib_id] || [];
                 return (
                   <div key={x.lib_id} className="card">
                     <div className="row">
@@ -3995,7 +4265,7 @@ export default function App() {
                         <b style={{ fontSize: 17, margin: 0 }}>{x.lib_name}</b>
                         <span>
                           Owner: {x.owner_name} · 📞 {x.owner_mobile}
-                          <br />Plan: <b>{x.plan}</b> · Students: {x.students_count || 0}/{x.seats_limit || 50}
+                          <br />Plan: <b>{x.plan}</b> · Students: {x.students_count || cachedStuList.length || 0}/{x.seats_limit || 50}
                         </span>
                       </div>
                       <span className={`tag ${x.is_locked || dl < 0 ? 't-bad' : 't-ok'}`}>
@@ -4003,6 +4273,12 @@ export default function App() {
                       </span>
                     </div>
                     <div className="acts">
+                      <button
+                        style={{ background: '#2563eb' }}
+                        onClick={() => setSaSelectedLibStudents({ libName: x.lib_name, list: cachedStuList })}
+                      >
+                        👥 View Students ({cachedStuList.length})
+                      </button>
                       <button className="g" onClick={() => updateSuperLib(x.lib_id, { plan: 'Monthly Plan', exp: Math.max(x.exp || 0, Date.now()) + 30 * D, seats_limit: 50, is_locked: false })}>
                         +30d (₹199)
                       </button>
