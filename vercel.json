@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/pdf/:file*",
+      "destination": "https://bcdagnpebhgjnzvullly.supabase.co/storage/v1/object/public/library-files/:file*"
+    }
+  ]
+}
