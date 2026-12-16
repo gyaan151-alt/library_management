@@ -2148,7 +2148,7 @@ export default function App() {
 <input id="eb_lnk" placeholder="https://drive.google.com/..." />
 <div style={{ marginTop: 10, marginBottom: 12, padding: 12, border: '1.5px dashed #93c5fd', borderRadius: 12, background: '#eff6ff' }}>
   <label style={{ fontWeight: 700, fontSize: 13, color: '#1e3a8a', display: 'block', marginBottom: 6 }}>
-    📄 Ya Direct PDF File Upload Karein (Max 4 MB)
+    📄 Ya Direct PDF File Upload Karein (Max 50 MB)
   </label>
   <input
     id="eb_pdf"
@@ -2158,7 +2158,7 @@ export default function App() {
       const f = e.target.files?.[0];
       if (!f) return;
       if (f.type !== 'application/pdf') { alert('Sirf PDF file (.pdf) upload karein.'); e.target.value = ''; return; }
-      if (f.size > 4 * 1024 * 1024) { alert('PDF file 4 MB se chhoti honi chahiye (badi file ke liye Google Drive link use karein).'); e.target.value = ''; return; }
+      if (f.size > 50 * 1024 * 1024) { alert('PDF file 50 MB se chhoti honi chahiye (badi file ke liye Google Drive link use karein).'); e.target.value = ''; return; }
       const titEl = document.getElementById('eb_tit');
       if (titEl && !titEl.value.trim()) titEl.value = f.name.replace(/\.pdf$/i, '');
     }}
@@ -2198,15 +2198,16 @@ export default function App() {
       alert('Supabase Storage upload failed — check karein ki library-files bucket Public hai aur policy lagi hai.');
       return;
     }
-
-    pdfBase64 = await new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const res = String(reader.result || '');
-        resolve(res.includes(',') ? res.split(',')[1] : res);
-      };
-      reader.readAsDataURL(file);
-    });
+ if (file.size <= 4 * 1024 * 1024) {
+      pdfBase64 = await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const res = String(reader.result || '');
+          resolve(res.includes(',') ? res.split(',')[1] : res);
+        };
+        reader.readAsDataURL(file);
+      });
+    }   
   }
 
   putCfg({ ...cfg, eb: [...(cfg.eb || []), { id: Date.now(), cat, title, link, pdfBase64, pdfName, date: Date.now() }] });
