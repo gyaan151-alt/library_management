@@ -2193,7 +2193,7 @@ export default function App() {
       body: file,
     });
     if (upRes.ok) {
-      link = `${SB_URL}/storage/v1/object/public/library-files/${cleanName}`;
+     link = `${window.location.origin}/pdf/${cleanName}`;
     } else {
       alert('Supabase Storage upload failed — check karein ki library-files bucket Public hai aur policy lagi hai.');
       return;
