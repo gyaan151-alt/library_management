@@ -2164,38 +2164,61 @@ export default function App() {
     }}
   />
 </div>
-<button className="full" onClick={() => {
+<button className="full" onClick={async () => {
   const title = document.getElementById('eb_tit').value.trim();
-  const link = document.getElementById('eb_lnk').value.trim();
+  let link = document.getElementById('eb_lnk').value.trim();
   const cat = document.getElementById('eb_cat').value;
   const pdfInput = document.getElementById('eb_pdf');
   const file = pdfInput?.files?.[0];
+
   if (!title || (!link && !file)) {
     alert('Title aur Google Drive link ya PDF file mein se ek zaroor dalein.');
     return;
   }
-  const saveEntry = (pdfBase64 = '', pdfName = '') => {
-    putCfg({ ...cfg, eb: [...(cfg.eb || []), { id: Date.now(), cat, title, link, pdfBase64, pdfName, date: Date.now() }] });
-    document.getElementById('eb_tit').value = '';
-    document.getElementById('eb_lnk').value = '';
-    if (pdfInput) pdfInput.value = '';
-  };
+
+  let pdfBase64 = '';
+  let pdfName = '';
+
   if (file) {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const res = String(reader.result || '');
-      const b64 = res.includes(',') ? res.split(',')[1] : res;
-      saveEntry(b64, file.name);
-    };
-    reader.readAsDataURL(file);
-  } else {
-    saveEntry();
+    pdfName = file.name;
+    const cleanName = `${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+    const upRes = await fetch(`${SB_URL}/storage/v1/object/library-files/${cleanName}`, {
+      method: 'POST',
+      headers: {
+        apikey: SB_KEY,
+        Authorization: `Bearer ${SB_KEY}`,
+        'Content-Type': 'application/pdf',
+        'x-upsert': 'true',
+      },
+      body: file,
+    });
+    if (upRes.ok) {
+      link = `${SB_URL}/storage/v1/object/public/library-files/${cleanName}`;
+    } else {
+      alert('Supabase Storage upload failed — check karein ki library-files bucket Public hai aur policy lagi hai.');
+      return;
+    }
+
+    pdfBase64 = await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = String(reader.result || '');
+        resolve(res.includes(',') ? res.split(',')[1] : res);
+      };
+      reader.readAsDataURL(file);
+    });
   }
+
+  putCfg({ ...cfg, eb: [...(cfg.eb || []), { id: Date.now(), cat, title, link, pdfBase64, pdfName, date: Date.now() }] });
+  document.getElementById('eb_tit').value = '';
+  document.getElementById('eb_lnk').value = '';
+  if (pdfInput) pdfInput.value = '';
 }}>Save Newspaper / E-Book</button>
+    
                   </div>
 
                   {(cfg.eb || []).slice().reverse().map((item) => {
-                    const shareMsg = `*${lib?.name || 'Library'} — ${item.cat}*\n📰 *${item.title}*\n📅 ${new Date(item.date).toLocaleDateString('en-IN')}\n\nPadhne ke liye link par click karein:\n${item.link}`;
+                    const shareMsg = `*${lib?.name || 'Library'} — ${item.cat}*\n📄 *${item.title}*\n📅 ${new Date(item.date).toLocaleDateString('en-IN')}\n\n${item.link ? `Padhne ke liye link par click karein:\n${item.link}` : `📎 PDF File (${item.pdfName || item.title + '.pdf'}) attached hai.`}`;
                     const isOpen = ebShareItemId === item.id;
                     const emailStudents = activeStudents.filter((s) => s.em);
 
@@ -2260,6 +2283,30 @@ pdfFilename: item.pdfName || undefined,
                           <a className="btn" target="_blank" rel="noopener" href={`https://wa.me/?text=${encodeURIComponent(shareMsg)}`}>
                             📢 Broadcast Group
                           </a>
+                          {item.pdfBase64 && (
+  <button
+    type="button"
+    style={{ background: '#0f766e', padding: '6px 12px', fontSize: 12 }}
+    onClick={async () => {
+      const byteChars = atob(item.pdfBase64);
+      const byteArr = new Uint8Array(byteChars.length);
+      for (let i = 0; i < byteChars.length; i++) byteArr[i] = byteChars.charCodeAt(i);
+      const file = new File([byteArr], item.pdfName || `${item.title}.pdf`, { type: 'application/pdf' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: item.title, text: shareMsg });
+      } else {
+        const url = URL.createObjectURL(file);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = file.name;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+    }}
+  >
+    📥 Share / Download PDF
+  </button>
+)}
                         </div>
 
                         {isOpen && (
