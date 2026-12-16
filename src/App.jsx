@@ -2142,19 +2142,54 @@ export default function App() {
                       <option value="E-Book">📚 E-Book / Study Material</option>
                       <option value="Current Affairs">📝 Current Affairs</option>
                     </select>
-                    <label>Newspaper / Book Title *</label>
-                    <input id="eb_tit" placeholder="e.g. Dainik Bhaskar - Today Edition" />
-                    <label>Google Drive / PDF Link *</label>
-                    <input id="eb_lnk" placeholder="https://drive.google.com/..." />
-                    <button className="full" onClick={() => {
-                      const title = document.getElementById('eb_tit').value.trim();
-                      const link = document.getElementById('eb_lnk').value.trim();
-                      const cat = document.getElementById('eb_cat').value;
-                      if (!title || !link) return;
-                      putCfg({ ...cfg, eb: [...(cfg.eb || []), { id: Date.now(), cat, title, link, date: Date.now() }] });
-                      document.getElementById('eb_tit').value = '';
-                      document.getElementById('eb_lnk').value = '';
-                    }}>Save Newspaper / E-Book</button>
+                   <label>Google Drive / PDF Link</label>
+<input id="eb_lnk" placeholder="https://drive.google.com/..." />
+<div style={{ marginTop: 10, marginBottom: 12, padding: 12, border: '1.5px dashed #93c5fd', borderRadius: 12, background: '#eff6ff' }}>
+  <label style={{ fontWeight: 700, fontSize: 13, color: '#1e3a8a', display: 'block', marginBottom: 6 }}>
+    📄 Ya Direct PDF File Upload Karein (Max 4 MB)
+  </label>
+  <input
+    id="eb_pdf"
+    type="file"
+    accept="application/pdf"
+    onChange={(e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      if (f.type !== 'application/pdf') { alert('Sirf PDF file (.pdf) upload karein.'); e.target.value = ''; return; }
+      if (f.size > 4 * 1024 * 1024) { alert('PDF file 4 MB se chhoti honi chahiye (badi file ke liye Google Drive link use karein).'); e.target.value = ''; return; }
+      const titEl = document.getElementById('eb_tit');
+      if (titEl && !titEl.value.trim()) titEl.value = f.name.replace(/\.pdf$/i, '');
+    }}
+  />
+</div>
+<button className="full" onClick={() => {
+  const title = document.getElementById('eb_tit').value.trim();
+  const link = document.getElementById('eb_lnk').value.trim();
+  const cat = document.getElementById('eb_cat').value;
+  const pdfInput = document.getElementById('eb_pdf');
+  const file = pdfInput?.files?.[0];
+  if (!title || (!link && !file)) {
+    alert('Title aur Google Drive link ya PDF file mein se ek zaroor dalein.');
+    return;
+  }
+  const saveEntry = (pdfBase64 = '', pdfName = '') => {
+    putCfg({ ...cfg, eb: [...(cfg.eb || []), { id: Date.now(), cat, title, link, pdfBase64, pdfName, date: Date.now() }] });
+    document.getElementById('eb_tit').value = '';
+    document.getElementById('eb_lnk').value = '';
+    if (pdfInput) pdfInput.value = '';
+  };
+  if (file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = String(reader.result || '');
+      const b64 = res.includes(',') ? res.split(',')[1] : res;
+      saveEntry(b64, file.name);
+    };
+    reader.readAsDataURL(file);
+  } else {
+    saveEntry();
+  }
+}}>Save Newspaper / E-Book</button>
                   </div>
 
                   {(cfg.eb || []).slice().reverse().map((item) => {
@@ -2207,7 +2242,9 @@ export default function App() {
                                       libraryName: lib?.name || 'Library',
                                       libraryAddress: lib?.addr || '',
                                       libraryMobile: lib?.mob || '',
-                                      policy: `Read Today's Edition: ${item.link}`,
+                               policy: item.link ? `Read Today's Edition: ${item.link}` : `Attached PDF: ${item.pdfName || item.title}`,
+pdfBase64: item.pdfBase64 || undefined,
+pdfFilename: item.pdfName || undefined,
                                     }),
                                   }).catch(() => {});
                                 }
