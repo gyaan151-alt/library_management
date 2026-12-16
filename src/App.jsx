@@ -1902,21 +1902,101 @@ export default function App() {
               </div>
             )}
 
-            {subTab === 'req' && role === 'admin' && students.filter((s) => s.st === 'temp').map((s) => (
-              <div key={s.id} className="card">
-                <b>{s.n} ({inr(s.fee)})</b>
-                <span>Seat {s.seat || '-'} · {s.s} · {s.payMode || 'Payment Pending'}</span>
-                <div className="acts">
-                  <button className="g" onClick={() => {
-                    const updated = { ...s, st: 'ok', exp: Date.now() + 30 * D, paid: [...(s.paid || []), { d: Date.now(), amt: s.fee, mode: s.payMode || 'Cash' }] };
-                    putStudents(students.map((x) => (x.id === s.id ? updated : x)));
-                    sendConfirmReceiptEmail(updated, true);
-                    setPayId(s.id); setIcMode(false); setView('pay');
-                  }}>Verify &amp; Confirm ✓</button>
-                  <button className="o" onClick={() => putStudents(students.filter((x) => x.id !== s.id))}>Decline</button>
-                </div>
-              </div>
-            ))}
+           {subTab === 'req' && role === 'admin' && (() => {
+              const rq = students.filter((s) => s.st === 'temp');
+              return (
+                <>
+                  <div className="card" style={{ background: '#fef3c7', border: '1.5px solid #fde68a' }}>
+                    <b style={{ fontSize: 17, color: '#78350f' }}>Admission Requests (Verification): {rq.length}</b>
+                    <span style={{ color: '#92400e' }}>
+                      Check complete admission &amp; payment details below, then verify to activate the student.
+                    </span>
+                  </div>
+                  {rq.map((s) => (
+                    <div key={s.id} className="card" style={{ border: '1px solid #fde68a' }}>
+                      <div className="row" style={{ alignItems: 'center' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          {s.ph && (
+                            <img src={s.ph} alt="" style={{ width: 46, height: 46, borderRadius: '50%', objectFit: 'cover' }} />
+                          )}
+                          <div>
+                            <b style={{ fontSize: 18, margin: 0 }}>{s.n}</b>
+                            <span>ID: {s.sid || '-'} · Added by: {s.by || 'Owner'}</span>
+                          </div>
+                        </div>
+                        <div style={{ textAlign: 'right' }}>
+                          <b style={{ fontSize: 18, color: '#0f172a' }}>{inr(s.fee)}</b>
+                          <span
+                            className={`tag ${s.payMode ? 't-ok' : 't-bad'}`}
+                            style={{ display: 'inline-block', marginTop: 4 }}
+                          >
+                            {s.payMode
+                              ? `Paid: ${s.payMode} (${s.payCollectedBy || 'Staff'})`
+                              : 'Payment Not Marked'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div style={{ marginTop: 10, padding: 10, background: '#f8fafc', borderRadius: 12, fontSize: 13, color: '#334155', lineHeight: 1.65 }}>
+                        <div><b>Shift:</b> {s.s} · <b>Seat:</b> {s.seat || 'Not assigned'}</div>
+                        <div><b>Joining Date:</b> {fd(s.join || s.at || Date.now())} · <b>Valid Till (after verify):</b> {fd(Date.now() + 30 * D)}</div>
+                        <div><b>WhatsApp:</b> {s.p} {s.em ? `· Email: ${s.em}` : ''}</div>
+                        <div><b>Parent/Guardian:</b> {s.par || '—'} {s.parp ? `(${s.parp})` : ''}</div>
+                        <div><b>DOB:</b> {s.dob || '—'} · <b>ID:</b> {s.idt || 'Aadhaar'} {s.idn ? `(${s.idn})` : ''}</div>
+                        <div><b>Address:</b> {s.a || '—'}</div>
+                        {s.payCollectedAt && (
+                          <div><b>Payment Marked At:</b> {new Date(s.payCollectedAt).toLocaleString('en-IN')}</div>
+                        )}
+                      </div>
+
+                      {(s.idf || s.idb) && (
+                        <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                          {s.idf && <img src={s.idf} alt="ID Front" style={{ width: '48%', borderRadius: 10, border: '1px solid var(--bd)' }} />}
+                          {s.idb && <img src={s.idb} alt="ID Back" style={{ width: '48%', borderRadius: 10, border: '1px solid var(--bd)' }} />}
+                        </div>
+                      )}
+
+                      <div className="acts" style={{ marginTop: 12 }}>
+                        <button
+                          className="g"
+                          onClick={() => {
+                            const updated = {
+                              ...s,
+                              st: 'ok',
+                              exp: Date.now() + 30 * D,
+                              paid: [...(s.paid || []), { d: Date.now(), amt: s.fee, mode: s.payMode || s.rcv?.mode || 'Cash' }],
+                            };
+                            putStudents(students.map((x) => (x.id === s.id ? updated : x)));
+                            sendConfirmReceiptEmail(updated, true);
+                            setPayId(s.id);
+                            setIcMode(false);
+                            setView('pay');
+                          }}
+                        >
+                          Verify &amp; Confirm ✓
+                        </button>
+                        <button
+                          className="o"
+                          style={{ color: '#dc2626', borderColor: '#fca5a5' }}
+                          onClick={() => {
+                            if (window.confirm(`Decline and remove admission request for ${s.n}?`)) {
+                              putStudents(students.filter((x) => x.id !== s.id));
+                            }
+                          }}
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {!rq.length && (
+                    <div className="card">
+                      <span>No admissions are waiting for verification.</span>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
 
             {subTab === 'trial' && (
               <div className="card">
@@ -2742,38 +2822,118 @@ export default function App() {
           );
         })()}
 
-        {/* 9. RECEIPT / PAYMENT VIEW */}
+        {/* 9. RECEIPT / PENDING QR PAYMENT / ID CARD VIEW */}
         {me && view === 'pay' && payId && (() => {
           const s = students.find((x) => x.id === payId);
           if (!s) return null;
           return (
             <>
               {icMode ? (
-                <div className="card" style={{ textAlign: 'center' }}>{icPreviewUrl && <img alt="ID Card" src={icPreviewUrl} style={{ maxWidth: '100%', borderRadius: 12 }} />}</div>
-              ) : s.st === 'temp' ? (
                 <div className="card" style={{ textAlign: 'center' }}>
-                  <span className="tag t-warn">Pending verification</span>
-                  <b style={{ fontSize: 20 }}>{s.n} — {inr(s.fee)}</b>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 12 }}>
-                    <button style={{ background: '#16a34a' }} onClick={() => markAdmissionPayment(s, 'Cash')}>Cash received ✓</button>
-                    <button style={{ background: '#1d4ed8' }} onClick={() => markAdmissionPayment(s, 'UPI')}>UPI received ✓</button>
-                  </div>
+                  {icPreviewUrl && <img alt="ID Card" src={icPreviewUrl} style={{ maxWidth: '100%', borderRadius: 12 }} />}
+                  <br />
+                  <span>Long-press or save the ID card image to share on WhatsApp or print.</span>
                 </div>
+              ) : s.st === 'temp' ? (
+                <>
+                  <div className="card">
+                    <span className="tag t-warn">Pending verification</span>
+                    <b style={{ fontSize: 22, marginTop: 8 }}>{s.n}</b>
+                    <span>ID {s.sid || '-'} · Seat {s.seat || '-'} · {s.s}</span>
+                  </div>
+
+                  <div className="card" style={{ textAlign: 'center' }}>
+                    <span style={{ display: 'block', textAlign: 'left' }}>Fee for this shift</span>
+                    <b style={{ fontSize: 32, textAlign: 'left', margin: '4px 0 12px' }}>{inr(s.fee)}</b>
+
+                    {lib?.qr ? (
+                      <img
+                        alt="Library Payment QR"
+                        src={lib.qr}
+                        style={{ maxWidth: 260, width: '100%', borderRadius: 14, border: '1px solid var(--bd)', margin: '0 auto 10px', display: 'block' }}
+                      />
+                    ) : lib?.upi ? (
+                      <img
+                        alt="Library UPI QR"
+                        src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(
+                          `upi://pay?pa=${lib.upi}&pn=${encodeURIComponent(lib.name || 'Library')}&am=${s.fee}&cu=INR`
+                        )}`}
+                        style={{ maxWidth: 240, width: '100%', borderRadius: 14, border: '1px solid var(--bd)', margin: '0 auto 10px', display: 'block' }}
+                      />
+                    ) : (
+                      <div style={{ padding: 14, background: '#f8fafc', borderRadius: 12, fontSize: 13, color: 'var(--mu)', marginBottom: 10 }}>
+                        Library QR not uploaded yet (Account → Profile mein Library QR upload karein)
+                      </div>
+                    )}
+
+                    <div style={{ color: '#a65a66', fontWeight: 700, fontSize: 15, margin: '8px 0' }}>
+                      Scan to pay {inr(s.fee)} {lib?.upi ? `· UPI: ${lib.upi}` : ''}
+                    </div>
+
+                    <p style={{ fontSize: 13, color: '#9a3412', lineHeight: 1.5, textAlign: 'left', margin: '8px 0 14px' }}>
+                      This admission is now in Admission Requests. It stays pending in the students list until the Main Admin verifies the payment.
+                    </p>
+
+                    {s.payMode && (
+                      <div style={{ background: '#dcfce7', color: '#166534', padding: '10px 12px', borderRadius: 12, fontSize: 13, fontWeight: 700, marginBottom: 12 }}>
+                        ✓ {s.payMode} payment received (By {s.payCollectedBy || 'Staff'}) — Waiting for Main Admin verification
+                      </div>
+                    )}
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                      <button
+                        style={{
+                          background: s.payMode === 'Cash' ? '#16a34a' : '#1d4ed8',
+                          color: '#fff',
+                          borderRadius: 12,
+                          padding: '12px 10px',
+                          fontWeight: 700,
+                          fontSize: 15,
+                        }}
+                        onClick={() => markAdmissionPayment(s, 'Cash')}
+                      >
+                        Cash received ✓
+                      </button>
+                      <button
+                        style={{
+                          background: s.payMode === 'UPI' ? '#16a34a' : '#1d4ed8',
+                          color: '#fff',
+                          borderRadius: 12,
+                          padding: '12px 10px',
+                          fontWeight: 700,
+                          fontSize: 15,
+                        }}
+                        onClick={() => markAdmissionPayment(s, 'UPI')}
+                      >
+                        UPI received ✓
+                      </button>
+                    </div>
+                  </div>
+                </>
               ) : (
                 <div className="card" style={{ textAlign: 'center' }}>
                   <span className="tag t-ok">Admission Complete ✓</span>
-                  {rcPreviewUrl && <img alt="Fee receipt" src={rcPreviewUrl} style={{ width: '100%', borderRadius: 14 }} />}
+                  <b style={{ fontSize: 16, margin: '6px 0 10px' }}>Fee Receipt Preview</b>
+                  {rcPreviewUrl && <img alt="Fee receipt" src={rcPreviewUrl} style={{ width: '100%', border: '1px solid var(--bd)', borderRadius: 14 }} />}
                   <div className="acts">
                     <button className="g" onClick={() => downloadOrSharePdf(s, true)}>Share PDF on WhatsApp</button>
                     <button onClick={() => downloadOrSharePdf(s, false)}>Save PDF</button>
+                    {s.em && (
+                      <button style={{ background: '#7c3aed' }} onClick={() => sendConfirmReceiptEmail(s, false)}>
+                        ✉️ Mail Receipt
+                      </button>
+                    )}
                   </div>
+                  {mailStatus && <p style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600 }}>{mailStatus}</p>}
                 </div>
               )}
-              <button className="full" style={{ background: '#a65a66' }} onClick={() => setView('list')}>Go to students list</button>
+              <button className="full" style={{ background: '#a65a66' }} onClick={() => setView('list')}>
+                Go to students list
+              </button>
             </>
           );
         })()}
-
+            
         {/* 10. PROFILE SETUP */}
         {me && view === 'setup' && (
           <div className="card">
