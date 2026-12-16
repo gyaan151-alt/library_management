@@ -2142,6 +2142,8 @@ export default function App() {
                       <option value="E-Book">📚 E-Book / Study Material</option>
                       <option value="Current Affairs">📝 Current Affairs</option>
                     </select>
+                    <label>Newspaper / Book Title *</label>
+<input id="eb_tit" placeholder="e.g. Dainik Bhaskar - Today Edition" />
                    <label>Google Drive / PDF Link</label>
 <input id="eb_lnk" placeholder="https://drive.google.com/..." />
 <div style={{ marginTop: 10, marginBottom: 12, padding: 12, border: '1.5px dashed #93c5fd', borderRadius: 12, background: '#eff6ff' }}>
