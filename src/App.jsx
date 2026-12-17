@@ -1774,7 +1774,7 @@ const [showSettings, setShowSettings] = useState(false);
         onClick={() => setView('settings')}
       />
     </>
-  )
+  )}
   
 
             <SectionHeading title="LIBRARY SETUP" color="#ea580c" />
