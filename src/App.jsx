@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { jsPDF } from 'jspdf';
-
+import SettingsSection from './SettingsSection';
 const D = 86400000;
 const SB_URL = (import.meta.env.VITE_SUPABASE_URL || 'https://bcdagnpebhgjnzvullly.supabase.co').replace(/\/$/, '');
 const SB_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_gUzlbbQzDQyc1xEU3uZ7Ag_CyiFg0YS';
@@ -146,7 +146,7 @@ export default function App() {
   const [subTab, setSubTab] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [mailStatus, setMailStatus] = useState('');
-
+const [showSettings, setShowSettings] = useState(false);
   const [isSignup, setIsSignup] = useState(false);
   const [isForgot, setIsForgot] = useState(false);
   const [fgForm, setFgForm] = useState({ mob: '', libName: '', newPw: '' });
@@ -1747,6 +1747,12 @@ export default function App() {
                 <SectionHeading title="ACCOUNT" color="#5b21b6" />
                 <MenuItem title="Profile" desc="Library Name, Mobile No, UPI" color="#7c3aed" onClick={() => setView('setup')} />
                 <MenuItem
+  title="Settings"
+  desc="Registration, Locker, Late Fee, Templates & More"
+  color="#059669"
+  onClick={() => setView('settings')}
+/>
+                <MenuItem
                   title="Subscription"
                   badge={<span className={`tag ${daysLeft(cfg.sub?.exp || 0) >= 0 ? 't-ok' : 't-bad'}`}>{daysLeft(cfg.sub?.exp || 0) >= 0 ? 'Active' : 'Expired'}</span>}
                   desc={daysLeft(cfg.sub?.exp || 0) >= 0 ? `Expiring in ${daysLeft(cfg.sub.exp)} days` : 'Renew now'}
@@ -1759,7 +1765,17 @@ export default function App() {
                   color="#2563eb"
                   onClick={() => setView('bk')}
                 />
-              </>
+            
+    
+      <MenuItem
+        title="Settings"
+        desc="Registration, Locker, Late Fee, Templates & More"
+        color="#059669"
+        onClick={() => setView('settings')}
+      />
+    </>
+  )}
+           
             )}
 
             <SectionHeading title="LIBRARY SETUP" color="#ea580c" />
@@ -3020,10 +3036,19 @@ pdfFilename: item.pdfName || undefined,
             </>
           );
         })()}
-            
+         {/* SETTINGS SCREEN */}
+{me && view === 'settings' && (
+  <SettingsSection
+    lib={lib}
+    cfg={cfg}
+    putCfg={putCfg}
+    onBack={() => setView('acc')}
+  />
+)}   
         {/* 10. PROFILE SETUP */}
         {me && view === 'setup' && (
           <div className="card">
+            
             <b style={{ fontSize: 18 }}>Library Details</b>
             <label>Library name *</label><input id="ln" defaultValue={lib?.name || ''} />
             <label>Library Mobile *</label><input id="lm" type="tel" maxLength={10} defaultValue={lib?.mob || ''} />
