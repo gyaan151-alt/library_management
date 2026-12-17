@@ -1589,20 +1589,20 @@ const [showSettings, setShowSettings] = useState(false);
             </div>
 
             <div className="grid">
-              <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setFilterF('all'); setView('list'); }}><span>Total Students ›</span><b>{students.length - pendCount - inactCount}</b></div>
-              <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setFilterF('act'); setView('list'); }}><span>Active ›</span><b style={{ color: 'var(--ok)' }}>{actCount}</b></div>
-              <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setFilterF('exp'); setView('list'); }}><span>Expired ›</span><b style={{ color: 'var(--bad)' }}>{expCount}</b></div>
-              <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setFilterF('inact'); setView('list'); }}><span>Inactive ›</span><b style={{ color: '#64748b' }}>{inactCount}</b></div>
-            </div>
+        <div className="card" style={{ cursor: 'pointer', background: '#e0f2fe', border: '1.5px solid #7dd3fc' }} onClick={() => { setFilter('all'); setView('list'); }}><span style={{ color: '#0369a1' }}>Total Students ›</span><b style={{ color: '#0c4a6e' }}>{students.length}</b></div>
+        <div className="card" style={{ cursor: 'pointer', background: '#dcfce7', border: '1.5px solid #86efac' }} onClick={() => { setFilter('act'); setView('list'); }}><span style={{ color: '#15803d' }}>Active ›</span><b style={{ color: '#15803d' }}>{act}</b></div>
+        <div className="card" style={{ cursor: 'pointer', background: '#fee2e2', border: '1.5px solid #fca5a5' }} onClick={() => { setFilter('exp'); setView('list'); }}><span style={{ color: '#b91c1c' }}>Expired ›</span><b style={{ color: '#b91c1c' }}>{exp}</b></div>
+        <div className="card" style={{ cursor: 'pointer', background: '#f1f5f9', border: '1.5px solid #cbd5e1' }} onClick={() => { setFilter('inact'); setView('list'); }}><span style={{ color: '#475569' }}>Inactive ›</span><b style={{ color: '#475569' }}>{inact}</b></div>
+      </div>
 
-            <div className="grid">
-              <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setFilterF('unp'); setView('list'); }}><span>Unpaid Fees ›</span><b>{inr(unpSum)}</b></div>
-              <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setSubTab('trial'); setView('sub'); }}><span>On Trial ›</span><b style={{ color: '#2563eb' }}>{(cfg.tr || []).filter((t) => t.end >= Date.now()).length}</b></div>
-              <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setSubTab('enq'); setView('sub'); }}><span>Enquiry ›</span><b style={{ color: '#9333ea' }}>{(cfg.en || []).length}</b></div>
-              <div className="card" style={{ cursor: 'pointer' }} onClick={() => { setSubTab('req'); setView('sub'); }}><span>Pending Verify ›</span><b style={{ color: '#d97706' }}>{pendCount}</b></div>
-            </div>
+      <div className="grid">
+        <div className="card" style={{ cursor: 'pointer', background: '#ffedd5', border: '1.5px solid #fdba74' }} onClick={() => { setFilter('unp'); setView('list'); }}><span style={{ color: '#c2410c' }}>Unpaid Fees ›</span><b style={{ color: '#c2410c' }}>{inr(unpSum)}</b></div>
+        <div className="card" style={{ cursor: 'pointer', background: '#ccfbf1', border: '1.5px solid #5eead4' }} onClick={() => { setSubTab('trial'); setView('sub'); }}><span style={{ color: '#0f766e' }}>On Trial ›</span><b style={{ color: '#0f766e' }}>{trial}</b></div>
+        <div className="card" style={{ cursor: 'pointer', background: '#f3e8ff', border: '1.5px solid #d8b4fe' }} onClick={() => { setSubTab('enq'); setView('sub'); }}><span style={{ color: '#7e22ce' }}>Enquiry ›</span><b style={{ color: '#7e22ce' }}>{enq}</b></div>
+        <div className="card" style={{ cursor: 'pointer', background: '#fef3c7', border: '1.5px solid #fcd34d' }} onClick={() => { setSubTab('req'); setView('sub'); }}><span style={{ color: '#b45309' }}>Pending Verify ›</span><b style={{ color: '#b45309' }}>{req}</b></div>
+      </div>
 
-            <div className="card"><span>Collected this month</span><b style={{ color: 'var(--ok)' }}>{inr(colSum)}</b></div>
+      <div className="card" style={{ background: '#dcfce7', border: '1.5px solid #86efac' }}><span style={{ color: '#15803d' }}>Collected this month</span><b style={{ color: '#15803d' }}>{inr(colSum)}</b></div>
             <button className="full" onClick={() => setView('add')}>+ New Student</button>
             <button className="full" style={{ background: '#a65a66', marginTop: 8 }} onClick={() => setView('setup')}>⚙ Library Details</button>
           </>
