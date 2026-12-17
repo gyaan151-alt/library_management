@@ -1,0 +1,315 @@
+import React, { useState } from 'react';
+
+function SettingsSection({ lib, cfg, putCfg, onBack }) {
+  const settings = cfg?.settings || {
+    regFee: 200,
+    lockerFee: 100,
+    lateFeePerDay: 0,
+    trialDays: 1,
+    defaultPage: 'Dashboard',
+    waPref: 'ask', // 'ask' | 'whatsapp' | 'business'
+    msgTemplates: {
+      reminder: 'Hello {name}, aapki {lib} ki fees {date} ko expire ho rahi hai. Kripya renew karwayein.',
+      receipt: 'Payment Received! {name} (Seat {seat}) - Rs.{amount}. Valid till {date}.'
+    }
+  };
+
+  const [editing, setEditing] = useState(null); // kaunsa popup khula hai
+  const [tempVal, setTempVal] = useState('');
+  const [tplRem, setTplRem] = useState(settings.msgTemplates?.reminder || '');
+  const [tplRec, setTplRec] = useState(settings.msgTemplates?.receipt || '');
+
+  const saveSetting = (patch) => {
+    const next = { ...settings, ...patch };
+    putCfg({ ...cfg, settings: next });
+    setEditing(null);
+  };
+
+  const openEditor = (key, currentVal) => {
+    setTempVal(currentVal ?? '');
+    if (key === 'msgTemplates') {
+      setTplRem(settings.msgTemplates?.reminder || '');
+      setTplRec(settings.msgTemplates?.receipt || '');
+    }
+    setEditing(key);
+  };
+
+  const handleClearCache = () => {
+    if (window.confirm('Kya aap local cache & temporary data clear karna chahte hain? (Aapka cloud data safe rahega)')) {
+      localStorage.clear();
+      sessionStorage.clear();
+      window.location.reload();
+    }
+  };
+
+  const items = [
+    {
+      key: 'regFee',
+      icon: '🪪',
+      bg: '#008940',
+      title: 'Library registration fee',
+      sub: settings.regFee > 0 ? `Library charge ₹${Number(settings.regFee).toFixed(2)} for registration.` : 'No registration fee charged.',
+      crown: true,
+      onClick: () => openEditor('regFee', settings.regFee)
+    },
+    {
+      key: 'lockerFee',
+      icon: '🔒',
+      bg: '#8E24AA',
+      title: 'Library locker fee',
+      sub: settings.lockerFee > 0 ? `Library charge ₹${Number(settings.lockerFee).toFixed(2)} for locker.` : 'No locker fee charged.',
+      crown: true,
+      onClick: () => openEditor('lockerFee', settings.lockerFee)
+    },
+    {
+      key: 'lateFeePerDay',
+      icon: '₹',
+      bg: '#E53935',
+      title: 'Late fee penalty per day',
+      sub: settings.lateFeePerDay > 0 ? `Library charge ₹${Number(settings.lateFeePerDay).toFixed(2)} per day late.` : 'Library do not charge late fee penalty.',
+      crown: true,
+      onClick: () => openEditor('lateFeePerDay', settings.lateFeePerDay)
+    },
+    {
+      key: 'msgTemplates',
+      icon: '💬',
+      bg: '#00C853',
+      title: 'Msg Templates',
+      sub: 'Manage msg & reminder templates',
+      crown: true,
+      onClick: () => openEditor('msgTemplates', '')
+    },
+    {
+      key: 'defaultPage',
+      icon: '⊞',
+      bg: '#0288D1',
+      title: 'Default Start Page',
+      sub: `${settings.defaultPage} — click to change`,
+      crown: false,
+      onClick: () => openEditor('defaultPage', settings.defaultPage)
+    },
+    {
+      key: 'trialDays',
+      icon: '⏱',
+      bg: '#FF6D00',
+      title: 'Your library offers a trial?',
+      sub: settings.trialDays > 0 ? `Library offers ${settings.trialDays} day trial.` : 'No trial offered.',
+      crown: false,
+      onClick: () => openEditor('trialDays', settings.trialDays)
+    },
+    {
+      key: 'waPref',
+      icon: '🟢',
+      bg: '#25D366',
+      title: 'WhatsApp app preference',
+      sub:
+        settings.waPref === 'whatsapp'
+          ? 'Always open standard WhatsApp.'
+          : settings.waPref === 'business'
+          ? 'Always open WhatsApp Business.'
+          : 'You will be asked each time you share.',
+      crown: false,
+      onClick: () => openEditor('waPref', settings.waPref)
+    },
+    {
+      key: 'clearCache',
+      icon: '≡',
+      bg: '#F42A2A',
+      title: 'Clear cache & data',
+      sub: 'Clear cache and storage data.',
+      crown: false,
+      onClick: handleClearCache
+    }
+  ];
+
+  return (
+    <div style={{ background: '#F0F6FA', minHeight: '100vh', padding: '16px 14px 90px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
+      {/* Header */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', marginBottom: 16 }}>
+        {onBack && (
+          <button
+            onClick={onBack}
+            style={{ position: 'absolute', left: 0, background: 'none', border: 'none', fontSize: 22, cursor: 'pointer', color: '#1e293b' }}
+          >
+            ←
+          </button>
+        )}
+        <h2 style={{ margin: 0, fontSize: 24, fontWeight: 700, color: '#111827' }}>Settings</h2>
+      </div>
+
+      {/* Main White Card */}
+      <div style={{ background: '#FFFFFF', borderRadius: 24, padding: '18px 16px', boxShadow: '0 4px 20px rgba(15, 23, 42, 0.05)' }}>
+        {/* Top Library Profile Row */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingBottom: 18, borderBottom: '1px solid #f1f5f9', marginBottom: 8 }}>
+          <div style={{ width: 46, height: 46, borderRadius: '50%', background: '#0f172a', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 700, fontSize: 18, flexShrink: 0 }}>
+            {(lib?.name || 'L').charAt(0).toUpperCase()}
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontSize: 16, fontWeight: 700, color: '#111827', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {lib?.name || 'S R library self study centre'}
+              </span>
+              <span style={{ fontSize: 11, background: '#FEF3C7', borderRadius: '50%', padding: '2px 5px' }}>👑</span>
+            </div>
+            <div style={{ fontSize: 12, color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: 2 }}>
+              {lib?.address || 'Library address not set'}
+            </div>
+          </div>
+          <span style={{ color: '#0288D1', fontSize: 18, fontWeight: 700 }}>⌄</span>
+        </div>
+
+        {/* Settings List */}
+        {items.map((it) => (
+          <div
+            key={it.key}
+            onClick={it.onClick}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 14,
+              padding: '13px 4px',
+              cursor: 'pointer',
+              borderRadius: 12,
+              transition: 'background 0.15s'
+            }}
+          >
+            <div
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: '50%',
+                background: it.bg,
+                color: '#FFFFFF',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: 20,
+                fontWeight: 700,
+                flexShrink: 0
+              }}
+            >
+              {it.icon}
+            </div>
+            <div style={{ flex: 1 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ fontSize: 15.5, fontWeight: 600, color: '#111827' }}>{it.title}</span>
+                {it.crown && (
+                  <span style={{ fontSize: 10, background: '#FEF3C7', borderRadius: '50%', padding: '2px 5px' }}>👑</span>
+                )}
+              </div>
+              <div style={{ fontSize: 13, color: '#64748b', marginTop: 2 }}>{it.sub}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Edit Popup Modal */}
+      {editing && (
+        <div
+          onClick={() => setEditing(null)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 999, padding: 16 }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ background: '#fff', borderRadius: 18, padding: 20, width: '100%', maxWidth: 360, boxShadow: '0 10px 30px rgba(0,0,0,0.2)' }}
+          >
+            {(editing === 'regFee' || editing === 'lockerFee' || editing === 'lateFeePerDay' || editing === 'trialDays') && (
+              <>
+                <h3 style={{ margin: '0 0 12px', fontSize: 17 }}>
+                  {editing === 'regFee' && 'Registration Fee (₹)'}
+                  {editing === 'lockerFee' && 'Locker Fee (₹)'}
+                  {editing === 'lateFeePerDay' && 'Late Fee Penalty / Day (₹)'}
+                  {editing === 'trialDays' && 'Trial Days'}
+                </h3>
+                <input
+                  type="number"
+                  value={tempVal}
+                  onChange={(e) => setTempVal(e.target.value)}
+                  style={{ width: '100%', padding: 10, borderRadius: 10, border: '1px solid #cbd5e1', fontSize: 15, boxSizing: 'border-box', marginBottom: 14 }}
+                />
+                <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+                  <button onClick={() => setEditing(null)} style={{ padding: '8px 14px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff' }}>Cancel</button>
+                  <button onClick={() => saveSetting({ [editing]: Number(tempVal) || 0 })} style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: '#1E3A8A', color: '#fff', fontWeight: 600 }}>Save</button>
+                </div>
+              </>
+            )}
+
+            {editing === 'defaultPage' && (
+              <>
+                <h3 style={{ margin: '0 0 12px', fontSize: 17 }}>Default Start Page</h3>
+                {['Dashboard', 'Students', 'Seat Map', 'Account'].map((pg) => (
+                  <div
+                    key={pg}
+                    onClick={() => saveSetting({ defaultPage: pg })}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      marginBottom: 6,
+                      cursor: 'pointer',
+                      background: settings.defaultPage === pg ? '#EFF6FF' : '#f8fafc',
+                      color: settings.defaultPage === pg ? '#1E3A8A' : '#1e293b',
+                      fontWeight: settings.defaultPage === pg ? 700 : 500
+                    }}
+                  >
+                    {pg}
+                  </div>
+                ))}
+              </>
+            )}
+
+            {editing === 'waPref' && (
+              <>
+                <h3 style={{ margin: '0 0 12px', fontSize: 17 }}>WhatsApp App Preference</h3>
+                {[
+                  { id: 'ask', label: 'Ask each time I share' },
+                  { id: 'whatsapp', label: 'Always use WhatsApp' },
+                  { id: 'business', label: 'Always use WhatsApp Business' }
+                ].map((opt) => (
+                  <div
+                    key={opt.id}
+                    onClick={() => saveSetting({ waPref: opt.id })}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      marginBottom: 6,
+                      cursor: 'pointer',
+                      background: settings.waPref === opt.id ? '#ECFDF5' : '#f8fafc',
+                      color: settings.waPref === opt.id ? '#059669' : '#1e293b',
+                      fontWeight: settings.waPref === opt.id ? 700 : 500
+                    }}
+                  >
+                    {opt.label}
+                  </div>
+                ))}
+              </>
+            )}
+
+            {editing === 'msgTemplates' && (
+              <>
+                <h3 style={{ margin: '0 0 10px', fontSize: 17 }}>Message Templates</h3>
+                <label style={{ fontSize: 12, fontWeight: 600, color: '#475569' }}>Fee Reminder Template</label>
+                <textarea
+                  rows={3}
+                  value={tplRem}
+                  onChange={(e) => setTplRem(e.target.value)}
+                  style={{ width: '100%', padding: 8, borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13, boxSizing: 'border-box', margin: '4px 0 10px' }}
+                />
+                <label style={{ fontSize: 12, fontWeight: 600, color: '#475569' }}>Receipt Template</label>
+                <textarea
+                  rows={3}
+                  value={tplRec}
+                  onChange={(e) => setTplRec(e.target.value)}
+                  style={{ width: '100%', padding: 8, borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13, boxSizing: 'border-box', margin: '4px 0 14px' }}
+                />
+                <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+                  <button onClick={() => setEditing(null)} style={{ padding: '8px 14px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff' }}>Cancel</button>
+                  <button onClick={() => saveSetting({ msgTemplates: { reminder: tplRem, receipt: tplRec } })} style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: '#059669', color: '#fff', fontWeight: 600 }}>Save Templates</button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
