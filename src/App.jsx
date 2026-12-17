@@ -1774,9 +1774,8 @@ const [showSettings, setShowSettings] = useState(false);
         onClick={() => setView('settings')}
       />
     </>
-  )}
-           
-            )}
+  )
+  
 
             <SectionHeading title="LIBRARY SETUP" color="#ea580c" />
             <MenuItem title="Shifts" desc="Manage time slots for students" color="#3b82f6" onClick={() => { setSubTab('shift'); setView('sub'); }} />
