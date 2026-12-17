@@ -2132,18 +2132,6 @@ const [showSettings, setShowSettings] = useState(false);
               </div>
             )}
 
-            {subTab === 'settings' && (
-              <div className="card">
-                <b style={{ fontSize: 18 }}>⚙️ App Settings (Trial, Registration Fee &amp; Other)</b>
-                <label>Default Free Trial Days (for new trial students)</label>
-                <input type="number" value={cfg.defaultTrialDays || 3} onChange={(e) => putCfg({ ...cfg, defaultTrialDays: Math.max(1, +e.target.value || 3) })} />
-                <label>One-Time Registration Fee (₹)</label>
-                <input type="number" value={cfg.regFee || 0} onChange={(e) => putCfg({ ...cfg, regFee: +e.target.value || 0 })} />
-                <label>Total Library Seats</label>
-                <input type="number" value={cfg.seats || 30} onChange={(e) => putCfg({ ...cfg, seats: Math.max(1, +e.target.value || 30) })} />
-                <p style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600 }}>All settings auto-save ✓</p>
-              </div>
-            )}
 
             {subTab === 'eb' && (() => {
               const activeStudents = students.filter((s) => s.st !== 'inactive' && s.p);
