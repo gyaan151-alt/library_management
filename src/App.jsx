@@ -147,6 +147,7 @@ export default function App() {
   const [statusMsg, setStatusMsg] = useState('');
   const [mailStatus, setMailStatus] = useState('');
 const [showSettings, setShowSettings] = useState(false);
+  const [showBackup, setShowBackup] = useState(false);
   const [isSignup, setIsSignup] = useState(false);
   const [isForgot, setIsForgot] = useState(false);
   const [fgForm, setFgForm] = useState({ mob: '', libName: '', newPw: '' });
