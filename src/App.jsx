@@ -1251,7 +1251,193 @@ const [showSettings, setShowSettings] = useState(false);
     if (filterF === 'unp' && !(s.st === 'temp' || d < 0)) return false;
     return true;
   });
+const renderDashboardCharts = () => {
+  const list = Array.isArray(students) ? students : [];
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
 
+  // 1. Status-wise Students
+  let regular = 0, expired = 0, remDue = 0, expiring = 0;
+  let paidAmt = 0, unpaidAmt = 0;
+  const shiftCounts = {};
+  const feeByDate = {};
+
+  list.forEach((s) => {
+    const fee = Number(s.f ?? s.fee ?? 0) || 0;
+    const paid = Number(s.p ?? s.paid ?? (s.st === 'paid' ? fee : 0)) || 0;
+    const due = Math.max(0, fee - paid);
+    paidAmt += paid;
+    unpaidAmt += due;
+    if (due > 0) remDue += 1;
+
+    const expStr = s.exp || s.expiry || s.e || '';
+    if (expStr) {
+      const expDate = new Date(expStr);
+      if (!isNaN(expDate)) {
+        const diffDays = Math.ceil((expDate - today) / (1000 * 60 * 60 * 24));
+        if (diffDays < 0) expired += 1;
+        else if (diffDays <= 5) expiring += 1;
+        else regular += 1;
+      } else {
+        regular += 1;
+      }
+    } else {
+      regular += 1;
+    }
+
+    const shiftName = s.sh || s.shift || 'Full-day';
+    shiftCounts[shiftName] = (shiftCounts[shiftName] || 0) + 1;
+
+    const payDate = s.pd || s.date || s.doj || '';
+    if (payDate && paid > 0) {
+      const dKey = String(payDate).slice(0, 10);
+      feeByDate[dKey] = (feeByDate[dKey] || 0) + paid;
+    }
+  });
+
+  // Fee Collection Line Data (last 5 dates)
+  const sortedDates = Object.keys(feeByDate).sort().slice(-5);
+  const maxFee = Math.max(100, ...sortedDates.map((d) => feeByDate[d]));
+
+  // Bar Chart Data
+  const barData = [
+    { label: 'Regular', val: regular },
+    { label: 'Expired', val: expired },
+    { label: 'Remaining Due', val: remDue },
+    { label: 'Expiring', val: expiring },
+  ];
+  const maxBar = Math.max(5, ...barData.map((b) => b.val));
+
+  // Shift-wise Doughnut Data
+  const palette = ['#ff4d79', '#0ea5e9', '#c084fc', '#facc15', '#22c55e', '#fb923c', '#38bdf8', '#a855f7'];
+  const shiftEntries = Object.entries(shiftCounts);
+  const totalShifts = Math.max(1, shiftEntries.reduce((a, [, v]) => a + v, 0));
+  let cumDeg = 0;
+  const donutGradient = shiftEntries.length
+    ? shiftEntries.map(([, val], i) => {
+        const start = cumDeg;
+        const deg = (val / totalShifts) * 360;
+        cumDeg += deg;
+        return `${palette[i % palette.length]} ${start.toFixed(1)}deg ${cumDeg.toFixed(1)}deg`;
+      }).join(', ')
+    : '#e2e8f0 0deg 360deg';
+
+  // Paid vs Unpaid Pie Data
+  const totalAmt = Math.max(1, paidAmt + unpaidAmt);
+  const paidDeg = (paidAmt / totalAmt) * 360;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '14px', marginBottom: '14px' }}>
+      {/* 1. Fee collections (Line Chart) */}
+      <div className="card" style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px' }}>
+        <div style={{ textAlign: 'center', fontWeight: 700, fontSize: '16px', marginBottom: '10px', color: '#0f172a' }}>Fee collections</div>
+        {sortedDates.length === 0 ? (
+          <div style={{ textAlign: 'center', color: '#64748b', fontSize: '13px', padding: '20px 0' }}>No fee records yet</div>
+        ) : (
+          <svg viewBox="0 0 320 150" style={{ width: '100%', height: 'auto' }}>
+            {[0, 0.25, 0.5, 0.75, 1].map((t, i) => {
+              const y = 115 - t * 90;
+              return (
+                <g key={i}>
+                  <line x1="42" y1={y} x2="305" y2={y} stroke="#e2e8f0" strokeWidth="1" />
+                  <text x="36" y={y + 4} fontSize="9" fill="#64748b" textAnchor="end">{Math.round(maxFee * t)}</text>
+                </g>
+              );
+            })}
+            <polyline
+              fill="none"
+              stroke="#0ea5e9"
+              strokeWidth="2.5"
+              points={sortedDates.map((d, i) => {
+                const x = sortedDates.length === 1 ? 170 : 50 + (i / (sortedDates.length - 1)) * 245;
+                const y = 115 - (feeByDate[d] / maxFee) * 90;
+                return `${x},${y}`;
+              }).join(' ')}
+            />
+            {sortedDates.map((d, i) => {
+              const x = sortedDates.length === 1 ? 170 : 50 + (i / (sortedDates.length - 1)) * 245;
+              const y = 115 - (feeByDate[d] / maxFee) * 90;
+              return (
+                <g key={d}>
+                  <circle cx={x} cy={y} r="4.5" fill="#0ea5e9" stroke="#fff" strokeWidth="1.5" />
+                  <text x={x} y="135" fontSize="8.5" fill="#475569" textAnchor="middle">{d}</text>
+                </g>
+              );
+            })}
+          </svg>
+        )}
+      </div>
+
+      {/* 2. Status-wise Students (Bar Chart) */}
+      <div className="card" style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px' }}>
+        <div style={{ textAlign: 'center', fontWeight: 700, fontSize: '16px', marginBottom: '10px', color: '#0f172a' }}>Status-wise Students</div>
+        <svg viewBox="0 0 320 155" style={{ width: '100%', height: 'auto' }}>
+          {[0, 0.25, 0.5, 0.75, 1].map((t, i) => {
+            const y = 115 - t * 90;
+            return (
+              <g key={i}>
+                <line x1="30" y1={y} x2="305" y2={y} stroke="#e2e8f0" strokeWidth="1" />
+                <text x="24" y={y + 4} fontSize="9" fill="#64748b" textAnchor="end">{Math.round(maxBar * t)}</text>
+              </g>
+            );
+          })}
+          {barData.map((b, i) => {
+            const barW = 46;
+            const x = 44 + i * 66;
+            const h = (b.val / maxBar) * 90;
+            const y = 115 - h;
+            return (
+              <g key={b.label}>
+                <rect x={x} y={y} width={barW} height={Math.max(2, h)} rx="3" fill="#a5b4fc" stroke="#6366f1" strokeWidth="1.5" />
+                <text x={x + barW / 2} y={Math.max(12, y - 4)} fontSize="9" fontWeight="700" fill="#334155" textAnchor="middle">{b.val}</text>
+                <text x={x + barW / 2} y="135" fontSize="8.5" fill="#475569" textAnchor="middle">{b.label}</text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+
+      {/* 3. Shift-wise student (Doughnut Chart) */}
+      <div className="card" style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px' }}>
+        <div style={{ textAlign: 'center', fontWeight: 700, fontSize: '16px', marginBottom: '10px', color: '#0f172a' }}>Shift-wise student</div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '8px 14px', marginBottom: '14px', fontSize: '12px' }}>
+          {shiftEntries.map(([name, val], i) => (
+            <div key={name} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ width: '20px', height: '9px', borderRadius: '2px', background: palette[i % palette.length], display: 'inline-block' }} />
+              <span style={{ color: '#334155' }}>{name} ({val})</span>
+            </div>
+          ))}
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'center' }}>
+          <div style={{ width: '150px', height: '150px', borderRadius: '50%', background: `conic-gradient(${donutGradient})`, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <div style={{ width: '74px', height: '74px', borderRadius: '50%', background: '#ffffff', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+              <b style={{ fontSize: '18px', color: '#0f172a' }}>{list.length}</b>
+              <span style={{ fontSize: '10px', color: '#64748b' }}>Total</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 4. Paid vs Unpaid Fees (Pie Chart) */}
+      <div className="card" style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px' }}>
+        <div style={{ textAlign: 'center', fontWeight: 700, fontSize: '16px', marginBottom: '10px', color: '#0f172a' }}>Paid vs Unpaid Fees</div>
+        <div style={{ display: 'flex', justifyContent: 'center', gap: '16px', marginBottom: '14px', fontSize: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span style={{ width: '20px', height: '9px', borderRadius: '2px', background: '#d946ef', display: 'inline-block' }} />
+            <span style={{ color: '#334155' }}>Paid (₹{paidAmt})</span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span style={{ width: '20px', height: '9px', borderRadius: '2px', background: '#facc15', display: 'inline-block' }} />
+            <span style={{ color: '#334155' }}>Unpaid (₹{unpaidAmt})</span>
+          </div>
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'center' }}>
+          <div style={{ width: '160px', height: '160px', borderRadius: '50%', background: `conic-gradient(#d946ef 0deg ${paidDeg.toFixed(1)}deg, #facc15 ${paidDeg.toFixed(1)}deg 360deg)` }} />
+        </div>
+      </div>
+    </div>
+  );
+};
   const renderGoogleBackupWidget = (isMaster = false) => (
     <div className="card" style={{ borderLeft: '5px solid #2563eb', background: '#f8fafc' }}>
       <div className="row" style={{ alignItems: 'center' }}>
@@ -1623,6 +1809,7 @@ const [showSettings, setShowSettings] = useState(false);
      
             <button className="full" onClick={() => setView('add')}>+ New Student</button>
             <button className="full" style={{ background: '#a65a66', marginTop: 8 }} onClick={() => setView('setup')}>⚙ Library Details</button>
+            {renderDashboardCharts()}
           </>
         )}
 
