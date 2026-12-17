@@ -1808,7 +1808,7 @@ const [showSettings, setShowSettings] = useState(false);
             <MenuItem title="Payment QR" desc="Library payment QR" color="#16a34a" onClick={() => { setSubTab('payqr'); setView('sub'); }} />
 
             <SectionHeading title="APP SETTINGS" color="#475569" />
-            <MenuItem title="Settings" desc="Trial, Registration fee & other" color="#64748b" onClick={() => { setSubTab('settings'); setView('sub'); }} />
+      
             <MenuItem title="Contact Us / Support" desc={`${SUPPORT_MOB} · ${SUPPORT_EMAIL}`} color="#0284c7" onClick={() => { setSubTab('sup'); setView('sub'); }} />
             {me.mobile === SUPER_ADMIN_MOB && (
               <MenuItem title="Super Admin Master Panel" desc="Manage all client libraries, trials & Master Backup" color="#111827" onClick={() => { setView('super'); loadSuperAdminList(); }} />
