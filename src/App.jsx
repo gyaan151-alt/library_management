@@ -1549,7 +1549,22 @@ const [showSettings, setShowSettings] = useState(false);
             )}
 
             {/* GOOGLE BACKUP ACCOUNT CARD DIRECTLY VISIBLE IN DASHBOARD */}
-            {renderGoogleBackupWidget(false)}
+<button
+  className="full"
+  onClick={() => setShowBackup(!showBackup)}
+  style={{
+    background: '#2563eb',
+    color: '#fff',
+    marginBottom: '12px',
+    borderRadius: '12px',
+    padding: '12px',
+    fontWeight: 'bold',
+    cursor: 'pointer'
+  }}
+>
+  {showBackup ? '▲ Close Google Backup Account' : '☁️ Google Backup Account Connect'}
+</button>
+{showBackup && renderGoogleBackupWidget(false)}
 
             {/* AUTO EMAIL & WHATSAPP RENEWAL REMINDERS */}
             <div className="card" style={{ borderLeft: '5px solid #7c3aed' }}>
