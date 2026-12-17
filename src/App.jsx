@@ -1602,7 +1602,7 @@ const [showSettings, setShowSettings] = useState(false);
               <div className="card" style={{ cursor: 'pointer', background: '#fef3c7', border: '1.5px solid #fcd34d' }} onClick={() => { setSubTab('req'); setView('sub'); }}><span>Pending Verify ›</span><b style={{ color: '#d97706' }}>{pendCount}</b></div>
             </div>
 
-            <div className="card" style={{ background: '#dcfce7', border: '1.5px solid #86efac' }}>><span>Collected this month</span><b style={{ color: 'var(--ok)' }}>{inr(colSum)}</b></div>
+            <div className="card" style={{ background: '#dcfce7', border: '1.5px solid #86efac' }}><span>Collected this month</span><b style={{ color: 'var(--ok)' }}>{inr(colSum)}</b></div>
        
      
             <button className="full" onClick={() => setView('add')}>+ New Student</button>
