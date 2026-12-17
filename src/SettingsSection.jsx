@@ -313,3 +313,4 @@ function SettingsSection({ lib, cfg, putCfg, onBack }) {
     </div>
   );
 }
+export default SettingsSection;
