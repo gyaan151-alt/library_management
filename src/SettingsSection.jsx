@@ -18,7 +18,16 @@ function SettingsSection({ lib, cfg, putCfg, onBack }) {
   const [tempVal, setTempVal] = useState('');
   const [tplRem, setTplRem] = useState(settings.msgTemplates?.reminder || '');
   const [tplRec, setTplRec] = useState(settings.msgTemplates?.receipt || '');
+const activeRole = String(
+  cfg?.role || cfg?.userRole || lib?.role || "admin"
+).toLowerCase();
+const canChangePassword = activeRole === "admin" || activeRole === "owner";
 
+const [curPass, setCurPass] = useState("");
+const [newPass, setNewPass] = useState("");
+const [confirmPass, setConfirmPass] = useState("");
+const [passMsg, setPassMsg] = useState("");
+const [passBusy, setPassBusy] = useState(false);
   const saveSetting = (patch) => {
     const next = { ...settings, ...patch };
     putCfg({ ...cfg, settings: next });
@@ -121,7 +130,42 @@ function SettingsSection({ lib, cfg, putCfg, onBack }) {
       onClick: handleClearCache
     }
   ];
+async function handleChangePassword(e) {
+    e.preventDefault();
+    setPassMsg("");
 
+    if (!canChangePassword) {
+      setPassMsg("पासवर्ड बदलने का अधिकार सिर्फ़ Admin / Owner के पास है।");
+      return;
+    }
+    if (newPass.length < 6) {
+      setPassMsg("नया पासवर्ड कम से कम 6 अक्षरों का होना चाहिए।");
+      return;
+    }
+    if (newPass !== confirmPass) {
+      setPassMsg("नया पासवर्ड और कन्फ़र्म पासवर्ड मेल नहीं खा रहे हैं।");
+      return;
+    }
+
+    setPassBusy(true);
+    const { data, error } = await supabase.rpc("change_library_password", {
+      p_lib_id: lib?.lib_id || lib?.id,
+      p_role: activeRole,
+      p_current_password: curPass,
+      p_new_password: newPass,
+    });
+    setPassBusy(false);
+
+    if (error || !data?.ok) {
+      setPassMsg(error?.message || data?.error || "पासवर्ड अपडेट नहीं हो सका।");
+      return;
+    }
+
+    setCurPass("");
+    setNewPass("");
+    setConfirmPass("");
+    setPassMsg("पासवर्ड सफलतापूर्वक बदल गया।");
+  }
   return (
     <div style={{ background: '#F0F6FA', minHeight: '100vh', padding: '16px 14px 90px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
       {/* Header */}
@@ -202,7 +246,57 @@ function SettingsSection({ lib, cfg, putCfg, onBack }) {
           </div>
         ))}
       </div>
+{/* Change Password Section (Admin / Owner only) */}
+      <div
+        style={{
+          marginTop: 20,
+          padding: 16,
+          borderRadius: 14,
+          border: "1px solid #e2e8f0",
+          background: "#f8fafc",
+        }}
+      >
+        <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 8 }}>
+          Change Password
+        </div>
 
+        {canChangePassword ? (
+          <form
+            onSubmit={handleChangePassword}
+            style={{ display: "flex", flexDirection: "column", gap: 10 }}
+          >
+            <input
+              type="password"
+              placeholder="Current Password"
+              value={curPass}
+              onChange={(e) => setCurPass(e.target.value)}
+              required
+            />
+            <input
+              type="password"
+              placeholder="New Password"
+              value={newPass}
+              onChange={(e) => setNewPass(e.target.value)}
+              required
+            />
+            <input
+              type="password"
+              placeholder="Confirm New Password"
+              value={confirmPass}
+              onChange={(e) => setConfirmPass(e.target.value)}
+              required
+            />
+            <button type="submit" disabled={passBusy}>
+              {passBusy ? "Updating..." : "Update Password"}
+            </button>
+            {passMsg && <div style={{ fontSize: 13 }}>{passMsg}</div>}
+          </form>
+        ) : (
+          <div style={{ fontSize: 13, color: "#475569" }}>
+            पासवर्ड बदलने का अधिकार सिर्फ़ Admin / Owner के पास है।
+          </div>
+        )}
+      </div>
       {/* Edit Popup Modal */}
       {editing && (
         <div
