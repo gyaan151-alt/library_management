@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-function SettingsSection({ lib, cfg, putCfg, onBack }) {
+function SettingsSection({ lib, cfg, putCfg, onBack, sbUrl, sbKey }) {
+  const url = (sbUrl || "https://bcdagnpebhgjnzvullly.supabase.co").replace(/\/+$/, "");
+  const key = sbKey || "";
   const settings = cfg?.settings || {
     regFee: 200,
     lockerFee: 100,
@@ -145,21 +147,43 @@ async function handleChangePassword(e) {
       setPassMsg("नया पासवर्ड और कन्फ़र्म पासवर्ड मेल नहीं खा रहे हैं।");
       return;
     }
+setPassBusy(true);
+    try {
+      const res = await fetch(`${url}/rest/v1/rpc/change_library_password`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+        },
+        body: JSON.stringify({
+          p_lib_id: lib?.lib_id || lib?.id,
+          p_role: activeRole,
+          p_current_password: curPass,
+          p_new_password: newPass,
+        }),
+      });
 
-    setPassBusy(true);
-    const { data, error } = await supabase.rpc("change_library_password", {
-      p_lib_id: lib?.lib_id || lib?.id,
-      p_role: activeRole,
-      p_current_password: curPass,
-      p_new_password: newPass,
-    });
-    setPassBusy(false);
+      const data = await res.json();
+      if (!res.ok) {
+        setPassMsg(data?.message || data?.error || `HTTP ${res.status}`);
+        return;
+      }
+      if (!data?.ok) {
+        setPassMsg(data?.error || "पासवर्ड अपडेट नहीं हो सका।");
+        return;
+      }
 
-    if (error || !data?.ok) {
-      setPassMsg(error?.message || data?.error || "पासवर्ड अपडेट नहीं हो सका।");
-      return;
+      setCurPass("");
+      setNewPass("");
+      setConfirmPass("");
+      setPassMsg("पासवर्ड सफलतापूर्वक बदल गया।");
+    } catch (err) {
+      setPassMsg(err?.message || "Unexpected error");
+    } finally {
+      setPassBusy(false);
     }
-
+   
     setCurPass("");
     setNewPass("");
     setConfirmPass("");
