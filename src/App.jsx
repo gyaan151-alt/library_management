@@ -3231,15 +3231,15 @@ pdfFilename: item.pdfName || undefined,
         })()}
          {/* SETTINGS SCREEN */}
 {me && view === 'settings' && (
-  <SettingsSection
-    lib={lib}
-    cfg={cfg}
-    putCfg={putCfg}
-    onBack={() => setView('acc')}
-    sbUrl={SB_URL}
-sbKey={SB_KEY}
-  />
-)}   
+        <SettingsSection
+          lib={lib || me}
+          cfg={cfg}
+          putCfg={putCfg}
+          onBack={() => setView('acc')}
+          sbUrl={SB_URL}
+          sbKey={SB_KEY}
+        />
+      )}
         {/* 10. PROFILE SETUP */}
         {me && view === 'setup' && (
           <div className="card">
