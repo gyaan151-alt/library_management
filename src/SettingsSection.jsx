@@ -153,7 +153,18 @@ async function handleChangePassword(e) {
       setPassMsg("नया पासवर्ड और कन्फ़र्म पासवर्ड मेल नहीं खा रहे हैं।");
       return;
     }
-  const targetLibId = String(lib?.lib_id || lib?.id || cfg?.lib_id || "").trim();
+  const targetLibId = String(
+      lib?.lib_id ||
+      lib?.id ||
+      lib?.library_id ||
+      lib?.code ||
+      cfg?.lib_id ||
+      cfg?.id ||
+      localStorage.getItem("sr_lib_id") ||
+      localStorage.getItem("library_id") ||
+      localStorage.getItem("lib_id") ||
+      ""
+    ).trim();
     if (!targetLibId) {
       setPassMsg("Library ID नहीं मिली। पेज रीलोड करके दोबारा कोशिश करें।");
       return;
