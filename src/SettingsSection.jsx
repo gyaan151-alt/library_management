@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-
+import { supabase } from './supabaseClient';
 function SettingsSection({ lib, cfg, putCfg, onBack }) {
   const settings = cfg?.settings || {
     regFee: 200,
