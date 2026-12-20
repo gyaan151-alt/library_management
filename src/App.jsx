@@ -4,6 +4,7 @@ import SettingsSection from './SettingsSection';
 const D = 86400000;
 const SB_URL = (import.meta.env.VITE_SUPABASE_URL || 'https://bcdagnpebhgjnzvullly.supabase.co').replace(/\/$/, '');
 const SB_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_gUzlbbQzDQyc1xEU3uZ7Ag_CyiFg0YS';
+const SB_ANON_KEY = SB_KEY;
 const VENDOR_UPI = import.meta.env.VITE_VENDOR_UPI || 'srlibrary@ybl';
 const VENDOR_WHATSAPP = import.meta.env.VITE_VENDOR_WHATSAPP || '919244140220';
 const SUPPORT_EMAIL = import.meta.env.VITE_SUPPORT_EMAIL || 'gyaan151@gmail.com';
@@ -3235,7 +3236,8 @@ pdfFilename: item.pdfName || undefined,
     cfg={cfg}
     putCfg={putCfg}
     onBack={() => setView('acc')}
-    supabase={supabase}
+    sbUrl={SB_URL}
+sbKey={SB_KEY}
   />
 )}   
         {/* 10. PROFILE SETUP */}
