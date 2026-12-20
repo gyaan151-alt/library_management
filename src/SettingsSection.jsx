@@ -153,6 +153,11 @@ async function handleChangePassword(e) {
       setPassMsg("नया पासवर्ड और कन्फ़र्म पासवर्ड मेल नहीं खा रहे हैं।");
       return;
     }
+  const targetLibId = String(lib?.lib_id || lib?.id || cfg?.lib_id || "").trim();
+    if (!targetLibId) {
+      setPassMsg("Library ID नहीं मिली। पेज रीलोड करके दोबारा कोशिश करें।");
+      return;
+    }
 setPassBusy(true);
     try {
       const res = await fetch(`${url}/rest/v1/rpc/change_library_password`, {
@@ -163,7 +168,7 @@ setPassBusy(true);
           Authorization: `Bearer ${key}`,
         },
         body: JSON.stringify({
-          p_lib_id: lib?.lib_id || lib?.id,
+          p_lib_id: targetLibId,
           p_role: activeRole,
           p_current_password: curPass,
           p_new_password: newPass,
@@ -190,10 +195,6 @@ setPassBusy(true);
       setPassBusy(false);
     }
    
-    setCurPass("");
-    setNewPass("");
-    setConfirmPass("");
-    setPassMsg("पासवर्ड सफलतापूर्वक बदल गया।");
   }
   return (
     <div style={{ background: '#F0F6FA', minHeight: '100vh', padding: '16px 14px 90px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
