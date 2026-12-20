@@ -3235,6 +3235,7 @@ pdfFilename: item.pdfName || undefined,
     cfg={cfg}
     putCfg={putCfg}
     onBack={() => setView('acc')}
+    supabase={supabase}
   />
 )}   
         {/* 10. PROFILE SETUP */}
