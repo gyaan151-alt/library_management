@@ -1,53 +1,51 @@
 import React, { useState } from 'react';
+
 function SettingsSection({ lib, cfg, putCfg, onBack, sbUrl, sbKey }) {
-  const url = (sbUrl || "https://bcdagnpebhgjnzvullly.supabase.co").replace(/\/+$/, "");
-  const key = sbKey || "";
-  const supabase = window.__supabase || {
-  rpc: async () => ({
-    data: { ok: false, error: "Supabase client उपलब्ध नहीं है।" },
-    error: null,
-  }),
-};
+  const url = (sbUrl || 'https://bcdagnpebhgjnzvullly.supabase.co').replace(/\/+$/, '');
+  const key = (sbKey || '').trim();
+
   const settings = cfg?.settings || {
     regFee: 200,
     lockerFee: 100,
     lateFeePerDay: 0,
     trialDays: 1,
     defaultPage: 'Dashboard',
-    waPref: 'ask', // 'ask' | 'whatsapp' | 'business'
+    waPref: 'ask',
     msgTemplates: {
       reminder: 'Hello {name}, aapki {lib} ki fees {date} ko expire ho rahi hai. Kripya renew karwayein.',
-      receipt: 'Payment Received! {name} (Seat {seat}) - Rs.{amount}. Valid till {date}.'
-    }
+      receipt: 'Payment Received! {name} (Seat {seat}) - Rs.{amount}. Valid till {date}.',
+    },
   };
 
-  const [editing, setEditing] = useState(null); // kaunsa popup khula hai
+  const [editing, setEditing] = useState(null);
   const [tempVal, setTempVal] = useState('');
   const [tplRem, setTplRem] = useState(settings.msgTemplates?.reminder || '');
   const [tplRec, setTplRec] = useState(settings.msgTemplates?.receipt || '');
-const activeRole = String(
-  cfg?.role || cfg?.userRole || lib?.role || "admin"
-).toLowerCase();
-const canChangePassword = activeRole === "admin" || activeRole === "owner";
 
-const [curPass, setCurPass] = useState("");
-const [newPass, setNewPass] = useState("");
-const [confirmPass, setConfirmPass] = useState("");
-const [passMsg, setPassMsg] = useState("");
-const [passBusy, setPassBusy] = useState(false);
+  const activeRole = String(
+    cfg?.role || cfg?.userRole || lib?.role || 'admin'
+  ).toLowerCase();
+  const canChangePassword = activeRole === 'admin' || activeRole === 'owner';
+
+  const [curPass, setCurPass] = useState('');
+  const [newPass, setNewPass] = useState('');
+  const [confirmPass, setConfirmPass] = useState('');
+  const [passMsg, setPassMsg] = useState('');
+  const [passBusy, setPassBusy] = useState(false);
+
   const saveSetting = (patch) => {
     const next = { ...settings, ...patch };
     putCfg({ ...cfg, settings: next });
     setEditing(null);
   };
 
-  const openEditor = (key, currentVal) => {
+  const openEditor = (editorKey, currentVal) => {
     setTempVal(currentVal ?? '');
-    if (key === 'msgTemplates') {
+    if (editorKey === 'msgTemplates') {
       setTplRem(settings.msgTemplates?.reminder || '');
       setTplRec(settings.msgTemplates?.receipt || '');
     }
-    setEditing(key);
+    setEditing(editorKey);
   };
 
   const handleClearCache = () => {
@@ -66,7 +64,7 @@ const [passBusy, setPassBusy] = useState(false);
       title: 'Library registration fee',
       sub: settings.regFee > 0 ? `Library charge ₹${Number(settings.regFee).toFixed(2)} for registration.` : 'No registration fee charged.',
       crown: true,
-      onClick: () => openEditor('regFee', settings.regFee)
+      onClick: () => openEditor('regFee', settings.regFee),
     },
     {
       key: 'lockerFee',
@@ -75,7 +73,7 @@ const [passBusy, setPassBusy] = useState(false);
       title: 'Library locker fee',
       sub: settings.lockerFee > 0 ? `Library charge ₹${Number(settings.lockerFee).toFixed(2)} for locker.` : 'No locker fee charged.',
       crown: true,
-      onClick: () => openEditor('lockerFee', settings.lockerFee)
+      onClick: () => openEditor('lockerFee', settings.lockerFee),
     },
     {
       key: 'lateFeePerDay',
@@ -84,7 +82,7 @@ const [passBusy, setPassBusy] = useState(false);
       title: 'Late fee penalty per day',
       sub: settings.lateFeePerDay > 0 ? `Library charge ₹${Number(settings.lateFeePerDay).toFixed(2)} per day late.` : 'Library do not charge late fee penalty.',
       crown: true,
-      onClick: () => openEditor('lateFeePerDay', settings.lateFeePerDay)
+      onClick: () => openEditor('lateFeePerDay', settings.lateFeePerDay),
     },
     {
       key: 'msgTemplates',
@@ -93,7 +91,7 @@ const [passBusy, setPassBusy] = useState(false);
       title: 'Msg Templates',
       sub: 'Manage msg & reminder templates',
       crown: true,
-      onClick: () => openEditor('msgTemplates', '')
+      onClick: () => openEditor('msgTemplates', ''),
     },
     {
       key: 'defaultPage',
@@ -102,7 +100,7 @@ const [passBusy, setPassBusy] = useState(false);
       title: 'Default Start Page',
       sub: `${settings.defaultPage} — click to change`,
       crown: false,
-      onClick: () => openEditor('defaultPage', settings.defaultPage)
+      onClick: () => openEditor('defaultPage', settings.defaultPage),
     },
     {
       key: 'trialDays',
@@ -111,7 +109,7 @@ const [passBusy, setPassBusy] = useState(false);
       title: 'Your library offers a trial?',
       sub: settings.trialDays > 0 ? `Library offers ${settings.trialDays} day trial.` : 'No trial offered.',
       crown: false,
-      onClick: () => openEditor('trialDays', settings.trialDays)
+      onClick: () => openEditor('trialDays', settings.trialDays),
     },
     {
       key: 'waPref',
@@ -125,7 +123,7 @@ const [passBusy, setPassBusy] = useState(false);
           ? 'Always open WhatsApp Business.'
           : 'You will be asked each time you share.',
       crown: false,
-      onClick: () => openEditor('waPref', settings.waPref)
+      onClick: () => openEditor('waPref', settings.waPref),
     },
     {
       key: 'clearCache',
@@ -134,58 +132,85 @@ const [passBusy, setPassBusy] = useState(false);
       title: 'Clear cache & data',
       sub: 'Clear cache and storage data.',
       crown: false,
-      onClick: handleClearCache
-    }
+      onClick: handleClearCache,
+    },
   ];
-async function handleChangePassword(e) {
-    e.preventDefault();
-    setPassMsg("");
 
-    if (!canChangePassword) {
-      setPassMsg("पासवर्ड बदलने का अधिकार सिर्फ़ Admin / Owner के पास है।");
-      return;
-    }
-    if (newPass.length < 6) {
-      setPassMsg("नया पासवर्ड कम से कम 6 अक्षरों का होना चाहिए।");
-      return;
-    }
-    if (newPass !== confirmPass) {
-      setPassMsg("नया पासवर्ड और कन्फ़र्म पासवर्ड मेल नहीं खा रहे हैं।");
-      return;
-    }
-  const storageLibId = Object.keys(localStorage)
-      .map((k) => {
-        const v = localStorage.getItem(k) || "";
-        if (/^Lmxo[A-Za-z0-9_-]+/.test(v.trim())) return v.trim();
-        try {
-          const parsed = JSON.parse(v);
-          return parsed?.lib_id || parsed?.library_id || parsed?.id || parsed?.lib?.lib_id || parsed?.lib?.id || "";
-        } catch {
-          return "";
-        }
-      })
-      .find(Boolean) || "";
-
-    const targetLibId = String(
+  function resolveLibraryId() {
+    const direct =
       lib?.lib_id ||
       lib?.id ||
       lib?.library_id ||
       lib?.code ||
       cfg?.lib_id ||
       cfg?.id ||
-      storageLibId ||
-      ""
-    ).trim();
-    if (!targetLibId) {
-      setPassMsg("Library ID नहीं मिली। पेज रीलोड करके दोबारा कोशिश करें।");
+      '';
+    if (String(direct).trim()) return String(direct).trim();
+
+    const storages = [localStorage, sessionStorage];
+    for (const store of storages) {
+      try {
+        for (const k of Object.keys(store)) {
+          const raw = store.getItem(k) || '';
+          const trimmed = raw.trim();
+          if (!trimmed) continue;
+          if (/^Lmxo[A-Za-z0-9_-]+$/.test(trimmed)) return trimmed;
+          try {
+            const parsed = JSON.parse(trimmed);
+            const candidate =
+              parsed?.lib_id ||
+              parsed?.library_id ||
+              parsed?.id ||
+              parsed?.lib?.lib_id ||
+              parsed?.lib?.id ||
+              parsed?.library?.lib_id ||
+              parsed?.library?.id;
+            if (candidate) return String(candidate).trim();
+          } catch {
+            // ignore non-JSON
+          }
+        }
+      } catch {
+        // ignore storage access issues
+      }
+    }
+    return '';
+  }
+
+  async function handleChangePassword(e) {
+    e.preventDefault();
+    setPassMsg('');
+
+    if (!canChangePassword) {
+      setPassMsg('पासवर्ड बदलने का अधिकार सिर्फ़ Admin / Owner के पास है।');
       return;
     }
-setPassBusy(true);
+    if (newPass.length < 6) {
+      setPassMsg('नया पासवर्ड कम से कम 6 अक्षरों का होना चाहिए।');
+      return;
+    }
+    if (newPass !== confirmPass) {
+      setPassMsg('नया पासवर्ड और कन्फ़र्म पासवर्ड मेल नहीं खा रहे हैं।');
+      return;
+    }
+
+    const targetLibId = resolveLibraryId();
+    if (!targetLibId) {
+      setPassMsg('Library ID नहीं मिली। पेज रीलोड करके दोबारा कोशिश करें।');
+      return;
+    }
+
+    if (!key) {
+      setPassMsg('Supabase API key missing.');
+      return;
+    }
+
+    setPassBusy(true);
     try {
       const res = await fetch(`${url}/rest/v1/rpc/change_library_password`, {
-        method: "POST",
+        method: 'POST',
         headers: {
-          "Content-Type": "application/json",
+          'Content-Type': 'application/json',
           apikey: key,
           Authorization: `Bearer ${key}`,
         },
@@ -197,30 +222,36 @@ setPassBusy(true);
         }),
       });
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = { error: rawText };
+      }
+
       if (!res.ok) {
         setPassMsg(data?.message || data?.error || `HTTP ${res.status}`);
         return;
       }
-      if (!data?.ok) {
-        setPassMsg(data?.error || "पासवर्ड अपडेट नहीं हो सका।");
+      if (data && data.ok === false) {
+        setPassMsg(data?.error || 'पासवर्ड अपडेट नहीं हो सका।');
         return;
       }
 
-      setCurPass("");
-      setNewPass("");
-      setConfirmPass("");
-      setPassMsg("पासवर्ड सफलतापूर्वक बदल गया।");
+      setCurPass('');
+      setNewPass('');
+      setConfirmPass('');
+      setPassMsg('पासवर्ड सफलतापूर्वक बदल गया।');
     } catch (err) {
-      setPassMsg(err?.message || "Unexpected error");
+      setPassMsg(err?.message || 'Unexpected error');
     } finally {
       setPassBusy(false);
     }
-   
   }
+
   return (
     <div style={{ background: '#F0F6FA', minHeight: '100vh', padding: '16px 14px 90px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
-      {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', marginBottom: 16 }}>
         {onBack && (
           <button
@@ -233,9 +264,7 @@ setPassBusy(true);
         <h2 style={{ margin: 0, fontSize: 24, fontWeight: 700, color: '#111827' }}>Settings</h2>
       </div>
 
-      {/* Main White Card */}
       <div style={{ background: '#FFFFFF', borderRadius: 24, padding: '18px 16px', boxShadow: '0 4px 20px rgba(15, 23, 42, 0.05)' }}>
-        {/* Top Library Profile Row */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingBottom: 18, borderBottom: '1px solid #f1f5f9', marginBottom: 8 }}>
           <div style={{ width: 46, height: 46, borderRadius: '50%', background: '#0f172a', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 700, fontSize: 18, flexShrink: 0 }}>
             {(lib?.name || 'L').charAt(0).toUpperCase()}
@@ -254,7 +283,6 @@ setPassBusy(true);
           <span style={{ color: '#0288D1', fontSize: 18, fontWeight: 700 }}>⌄</span>
         </div>
 
-        {/* Settings List */}
         {items.map((it) => (
           <div
             key={it.key}
@@ -266,7 +294,7 @@ setPassBusy(true);
               padding: '13px 4px',
               cursor: 'pointer',
               borderRadius: 12,
-              transition: 'background 0.15s'
+              transition: 'background 0.15s',
             }}
           >
             <div
@@ -281,7 +309,7 @@ setPassBusy(true);
                 justifyContent: 'center',
                 fontSize: 20,
                 fontWeight: 700,
-                flexShrink: 0
+                flexShrink: 0,
               }}
             >
               {it.icon}
@@ -298,14 +326,14 @@ setPassBusy(true);
           </div>
         ))}
       </div>
-{/* Change Password Section (Admin / Owner only) */}
+
       <div
         style={{
           marginTop: 20,
           padding: 16,
           borderRadius: 14,
-          border: "1px solid #e2e8f0",
-          background: "#f8fafc",
+          border: '1px solid #e2e8f0',
+          background: '#f8fafc',
         }}
       >
         <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 8 }}>
@@ -315,7 +343,7 @@ setPassBusy(true);
         {canChangePassword ? (
           <form
             onSubmit={handleChangePassword}
-            style={{ display: "flex", flexDirection: "column", gap: 10 }}
+            style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
           >
             <input
               type="password"
@@ -339,17 +367,17 @@ setPassBusy(true);
               required
             />
             <button type="submit" disabled={passBusy}>
-              {passBusy ? "Updating..." : "Update Password"}
+              {passBusy ? 'Updating...' : 'Update Password'}
             </button>
             {passMsg && <div style={{ fontSize: 13 }}>{passMsg}</div>}
           </form>
         ) : (
-          <div style={{ fontSize: 13, color: "#475569" }}>
+          <div style={{ fontSize: 13, color: '#475569' }}>
             पासवर्ड बदलने का अधिकार सिर्फ़ Admin / Owner के पास है।
           </div>
         )}
       </div>
-      {/* Edit Popup Modal */}
+
       {editing && (
         <div
           onClick={() => setEditing(null)}
@@ -394,7 +422,7 @@ setPassBusy(true);
                       cursor: 'pointer',
                       background: settings.defaultPage === pg ? '#EFF6FF' : '#f8fafc',
                       color: settings.defaultPage === pg ? '#1E3A8A' : '#1e293b',
-                      fontWeight: settings.defaultPage === pg ? 700 : 500
+                      fontWeight: settings.defaultPage === pg ? 700 : 500,
                     }}
                   >
                     {pg}
@@ -409,7 +437,7 @@ setPassBusy(true);
                 {[
                   { id: 'ask', label: 'Ask each time I share' },
                   { id: 'whatsapp', label: 'Always use WhatsApp' },
-                  { id: 'business', label: 'Always use WhatsApp Business' }
+                  { id: 'business', label: 'Always use WhatsApp Business' },
                 ].map((opt) => (
                   <div
                     key={opt.id}
@@ -421,7 +449,7 @@ setPassBusy(true);
                       cursor: 'pointer',
                       background: settings.waPref === opt.id ? '#ECFDF5' : '#f8fafc',
                       color: settings.waPref === opt.id ? '#059669' : '#1e293b',
-                      fontWeight: settings.waPref === opt.id ? 700 : 500
+                      fontWeight: settings.waPref === opt.id ? 700 : 500,
                     }}
                   >
                     {opt.label}
@@ -459,4 +487,5 @@ setPassBusy(true);
     </div>
   );
 }
+
 export default SettingsSection;
