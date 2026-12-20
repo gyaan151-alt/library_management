@@ -2,6 +2,12 @@ import React, { useState } from 'react';
 function SettingsSection({ lib, cfg, putCfg, onBack, sbUrl, sbKey }) {
   const url = (sbUrl || "https://bcdagnpebhgjnzvullly.supabase.co").replace(/\/+$/, "");
   const key = sbKey || "";
+  const supabase = window.__supabase || {
+  rpc: async () => ({
+    data: { ok: false, error: "Supabase client उपलब्ध नहीं है।" },
+    error: null,
+  }),
+};
   const settings = cfg?.settings || {
     regFee: 200,
     lockerFee: 100,
