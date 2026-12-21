@@ -3118,350 +3118,368 @@ pdfFilename: item.pdfName || undefined,
                       setView('pay');
                     }}
                   >
-                    💳 Collect Fee
-                  </button>
-                  <button
-                    className="ob obr"
-                    onClick={() => {
-                      const val = +prompt('Enter Penalty Amount (₹):');
-                      if (val > 0) {
-                        putStudents(students.map((x) => (x.id === s.id ? { ...x, pens: [...(x.pens || []), { d: Date.now(), amt: val }] } : x)));
-                      }
-                    }}
-                  >
-                    ⚖ Add Penalty
-                  </button>
-                  <button
-                    className="ob obb"
-                    onClick={() => {
-                      const updated = {
-                        ...s,
-                        st: 'ok',
-                        exp: Math.max(s.exp, Date.now()) + 30 * D,
-                        paid: [...(s.paid || []), { d: Date.now(), amt: s.fee, mode: 'UPI' }],
-                      };
-                      putStudents(students.map((x) => (x.id === s.id ? updated : x)));
-                      sendConfirmReceiptEmail(updated, true);
-                      setPayId(s.id);
-                      setIcMode(false);
-                      setView('pay');
-                    }}
-                  >
-                    🔁 Student Renewal
-                  </button>
-                </div>
+                   💳 Collect Fee
+                </button>
+                <button
+                  className="ob obr"
+                  onClick={() => {
+                    const val = +prompt('Enter Penalty Amount (₹):');
+                    if (val > 0) {
+                      putStudents(
+                        students.map((x) =>
+                          x.id === s.id
+                            ? { ...x, pens: [...(x.pens || []), { d: Date.now(), amt: val }] }
+                            : x
+                        )
+                      );
+                    }
+                  }}
+                >
+                  ⚖ Add Penalty
+                </button>
+                <button
+                  className="ob obb"
+                  onClick={() => {
+                    const updated = {
+                      ...s,
+                      st: 'ok',
+                      exp: Math.max(s.exp, Date.now()) + 30 * D,
+                      paid: [...(s.paid || []), { d: Date.now(), amt: s.fee, mode: 'UPI' }],
+                    };
+                    putStudents(students.map((x) => (x.id === s.id ? updated : x)));
+                    sendConfirmReceiptEmail(updated, true);
+                    setPayId(s.id);
+                    setIcMode(false);
+                    setView('pay');
+                  }}
+                >
+                  🔁 Student Renewal
+                </button>
               </div>
-
-              <div className="sc">
-                <div className="sh">Send Message</div>
-                <textarea id="spmsg_box" placeholder={`Type your message for ${s.n}`} style={{ minHeight: 110 }} />
-                <div className="chips">
-                  <button
-                    className="ch"
-                    onClick={() => {
-                      document.getElementById('spmsg_box').value = `Hello ${s.n}, welcome to ${lib?.name || 'our library'}! Your shift is ${s.s} and seat no is ${s.seat || '-'}.`;
-                    }}
-                  >
-                    🎉 Welcome Message
-                  </button>
-                  <button
-                    className="ch"
-                    onClick={() => {
-                      document.getElementById('spmsg_box').value = `Hello ${s.n}, your seat number is ${s.seat || '-'} (${s.s}).`;
-                    }}
-                  >
-                    💺 Seat No
-                  </button>
-                  <button
-                    className="ch"
-                    onClick={() => {
-                      document.getElementById('spmsg_box').value = `Hello ${s.n}, your library fee of ${inr(s.fee)} is due on ${fd(s.exp)}. Thank you.`;
-                    }}
-                  >
-                    👍 Fee Reminder
-                  </button>
-                </div>
-                <div className="acts" style={{ justifyContent: 'flex-end' }}>
-                  <button
-                    className="ob obb"
-                    onClick={() => {
-                      const msg = document.getElementById('spmsg_box').value.trim();
-                      if (msg) window.open(`https://wa.me/${toWa91(s.p)}?text=${encodeURIComponent(msg)}`, '_blank');
-                    }}
-                  >
-                    💬 Send Message
-                  </button>
-                </div>
-              </div>
-            </>
-          );
-        })()}
-        {/* 9. RECEIPT / PENDING QR PAYMENT / ID CARD VIEW */}
-  {me && view === 'pay' && payId && (() => {
-    const s = students.find((x) => x.id === payId);
-    if (!s) return null;
-
-    const baseFee = Number(s.fee || 0);
-    const regFee = isNewAdmission && includeRegFee ? Number(cfg?.fees?.registration ?? cfg?.registrationFee ?? 100) : 0;
-    const lockerFee = includeLockerFee ? Number(cfg?.fees?.locker ?? cfg?.lockerFee ?? 100) : 0;
-    const resFee = Math.max(0, Number(reservationFee) || 0);
-    const extFee = Math.max(0, Number(extraFee) || 0);
-    const disc = Math.max(0, Number(discountAmt) || 0);
-    const finalPay = Math.max(0, baseFee + regFee + lockerFee + resFee + extFee - disc);
-    const feeBreakdown = {
-      baseFee,
-      regFee,
-      lockerFee,
-      resFee,
-      extFee,
-      disc,
-      finalPay,
-      isNewAdmission,
-      includeRegFee: isNewAdmission && includeRegFee,
-      includeLockerFee,
-    };
-
-    return (
-      <>
-        {icMode ? (
-          <div className="card" style={{ textAlign: 'center' }}>
-            {icPreviewUrl && <img alt="ID Card" src={icPreviewUrl} style={{ maxWidth: '100%', borderRadius: 12 }} />}
-            <br />
-            <span>Long-press or save the ID card image to share on WhatsApp or print.</span>
-          </div>
-        ) : s.st === 'temp' ? (
-          <>
-            <div className="card">
-              <span className="tag t-warn">Pending verification</span>
-              <b style={{ fontSize: 22, marginTop: 8 }}>{s.n}</b>
-              <span>ID {s.sid || '-'} · Seat {s.seat || '-'} · {s.s}</span>
             </div>
 
-            <div className="card" style={{ textAlign: 'center' }}>
-              <span style={{ display: 'block', textAlign: 'left' }}>Fee for this shift</span>
-              <b style={{ fontSize: 32, textAlign: 'left', margin: '4px 0 12px' }}>{inr(finalPay)}</b>
-
-              {lib?.qr ? (
-                <img
-                  alt="Library Payment QR"
-                  src={lib.qr}
-                  style={{ maxWidth: 260, width: '100%', borderRadius: 14, border: '1px solid var(--bd)', margin: '0 auto 10px', display: 'block' }}
-                />
-              ) : lib?.upi ? (
-                <img
-                  alt="Library UPI QR"
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(
-                    `upi://pay?pa=${lib.upi}&pn=${encodeURIComponent(lib.name || 'Library')}&am=${finalPay}&cu=INR`
-                  )}`}
-                  style={{ maxWidth: 240, width: '100%', borderRadius: 14, border: '1px solid var(--bd)', margin: '0 auto 10px', display: 'block' }}
-                />
-              ) : (
-                <div style={{ padding: 14, background: '#f8fafc', borderRadius: 12, fontSize: 13, color: 'var(--mu)', marginBottom: 10 }}>
-                  Library QR not uploaded yet (Account → Profile mein Library QR upload karein)
-                </div>
-              )}
-
-              <div style={{ margin: '10px 0', padding: 10, background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12 }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 8 }}>
-                  <label style={{ display: 'flex', gap: 4, alignItems: 'center', margin: 0 }}>
-                    <input type="checkbox" checked={isNewAdmission} onChange={(e) => setIsNewAdmission(e.target.checked)} />
-                    New Admission
-                  </label>
-                  <label style={{ display: 'flex', gap: 4, alignItems: 'center', margin: 0 }}>
-                    <input
-                      type="checkbox"
-                      disabled={!isNewAdmission}
-                      checked={isNewAdmission && includeRegFee}
-                      onChange={(e) => setIncludeRegFee(e.target.checked)}
-                    />
-                    Admission Fee (₹{Number(cfg?.fees?.registration ?? cfg?.registrationFee ?? 100)})
-                  </label>
-                  <label style={{ display: 'flex', gap: 4, alignItems: 'center', margin: 0 }}>
-                    <input type="checkbox" checked={includeLockerFee} onChange={(e) => setIncludeLockerFee(e.target.checked)} />
-                    Locker Fee (₹{Number(cfg?.fees?.locker ?? cfg?.lockerFee ?? 100)})
-                  </label>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
-                  <input type="number" min="0" placeholder="Seat Reservation ₹" value={reservationFee || ''} onChange={(e) => setReservationFee(e.target.value)} />
-                  <input type="number" min="0" placeholder="Extra Add ₹" value={extraFee || ''} onChange={(e) => setExtraFee(e.target.value)} />
-                  <input type="number" min="0" placeholder="Discount ₹" value={discountAmt || ''} onChange={(e) => setDiscountAmt(e.target.value)} />
-                </div>
-
-                <div style={{ marginTop: 8, display: 'flex', justifyContent: 'space-between', fontWeight: 700, color: '#0f172a' }}>
-                  <span>Base ₹{baseFee} + Add ₹{regFee + lockerFee + resFee + extFee} - Disc ₹{disc}</span>
-                  <span>Final: {inr(finalPay)}</span>
-                </div>
-              </div>
-
-              <div style={{ color: '#a65a66', fontWeight: 700, fontSize: 15, margin: '8px 0' }}>
-                Scan to pay {inr(finalPay)} {lib?.upi ? `· UPI: ${lib.upi}` : ''}
-              </div>
-
-              <p style={{ fontSize: 13, color: '#9a3412', lineHeight: 1.5, textAlign: 'left', margin: '8px 0 14px' }}>
-                This admission is now in Admission Requests. It stays pending in the students list until the Main Admin verifies the payment.
-              </p>
-
-              {s.payMode && (
-                <div style={{ background: '#dcfce7', color: '#166534', padding: '10px 12px', borderRadius: 12, fontSize: 13 }}>
-                  ✓ {s.payMode} payment received (By {s.payCollectedBy || 'Staff'}) - Waiting for Main Admin verification
-                </div>
-              )}
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div className="sc">
+              <div className="sh">Send Message</div>
+              <textarea id="spmsg_box" placeholder={`Type your message for ${s.n}`} style={{ minHeight: 110 }} />
+              <div className="chips">
                 <button
-                  style={{ padding: '12px 10px', fontWeight: 700, fontSize: 15 }}
-                  onClick={() => markAdmissionPayment(s, 'Cash', feeBreakdown)}
-                >
-                  Cash received ✓
-                </button>
-
-                <button
-                  style={{
-                    background: s.payMode === 'UPI' ? '#16a34a' : '#1d4ed8',
-                    color: '#fff',
-                    borderRadius: 12,
-                    padding: '12px 10px',
-                    fontWeight: 700,
-                    fontSize: 15,
+                  className="ch"
+                  onClick={() => {
+                    document.getElementById('spmsg_box').value = `Hello ${s.n}, welcome to ${lib?.name || 'our library'}! Your shift is ${s.s} and seat no is ${s.seat || '-'}.`;
                   }}
-                  onClick={() => markAdmissionPayment(s, 'UPI', feeBreakdown)}
                 >
-                  UPI received ✓
+                  🎉 Welcome Message
+                </button>
+                <button
+                  className="ch"
+                  onClick={() => {
+                    document.getElementById('spmsg_box').value = `Hello ${s.n}, your seat number is ${s.seat || '-'} (${s.s}).`;
+                  }}
+                >
+                  💺 Seat No
+                </button>
+                <button
+                  className="ch"
+                  onClick={() => {
+                    document.getElementById('spmsg_box').value = `Hello ${s.n}, your library fee of ${inr(s.fee)} is due on ${fd(s.exp)}. Thank you.`;
+                  }}
+                >
+                  👍 Fee Reminder
+                </button>
+              </div>
+              <div className="acts" style={{ justifyContent: 'flex-end' }}>
+                <button
+                  className="ob obb"
+                  onClick={() => {
+                    const msg = document.getElementById('spmsg_box').value.trim();
+                    if (msg) window.open(`https://wa.me/${toWa91(s.p)}?text=${encodeURIComponent(msg)}`, '_blank');
+                  }}
+                >
+                  💬 Send Message
                 </button>
               </div>
             </div>
           </>
-        ) : (
-          <div className="card" style={{ textAlign: 'center' }}>
-            <span className="tag t-ok">Admission Complete ✓</span>
-            <b style={{ fontSize: 16, margin: '6px 0 10px' }}>Fee Receipt Preview</b>
-            {rcPreviewUrl && <img alt="Fee receipt" src={rcPreviewUrl} style={{ width: '100%', border: '1px solid var(--bd)', borderRadius: 14 }} />}
-            <div className="acts">
-              <button className="g" onClick={() => downloadOrSharePdf(s, true)}>Share PDF on WhatsApp</button>
-              <button onClick={() => downloadOrSharePdf(s, false)}>Save PDF</button>
-              {s.em && (
-                <button style={{ background: '#7c3aed' }} onClick={() => sendConfirmReceiptEmail(s, false)}>
-                  ✉️ Mail Receipt
-                </button>
-              )}
-            </div>
-            {mailStatus && <p style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600 }}>{mailStatus}</p>}
-          </div>
-        )}
+        );
+      })()}
 
-        <button className="full" style={{ background: '#a65a66' }} onClick={() => setView('list')}>
-          Go to students list
-        </button>
-      </>
-    );
-  })()}
+      {/* 9. RECEIPT / PENDING QR PAYMENT / ID CARD VIEW */}
+      {me && view === 'pay' && payId && (() => {
+        const s = students.find((x) => x.id === payId);
+        if (!s) return null;
 
-  {/* SETTINGS SCREEN */}
-  {me && view === 'settings' && (
-    <SettingsSection
-      lib={lib || me}
-      cfg={cfg}
-      putCfg={putCfg}
-      onBack={() => setView('acc')}
-      sbUrl={SB_URL}
-      sbKey={SB_KEY}
-    />
-  )}
+        const baseFee = Number(s.fee || 0);
+        const regFee = isNewAdmission && includeRegFee ? Number(cfg?.fees?.registration ?? cfg?.registrationFee ?? 100) : 0;
+        const lockerFee = includeLockerFee ? Number(cfg?.fees?.locker ?? cfg?.lockerFee ?? 100) : 0;
+        const resFee = Math.max(0, Number(reservationFee) || 0);
+        const extFee = Math.max(0, Number(extraFee) || 0);
+        const disc = Math.max(0, Number(discountAmt) || 0);
+        const finalPay = Math.max(0, baseFee + regFee + lockerFee + resFee + extFee - disc);
+        const feeBreakdown = {
+          baseFee,
+          regFee,
+          lockerFee,
+          resFee,
+          extFee,
+          disc,
+          finalPay,
+          isNewAdmission,
+          includeRegFee: isNewAdmission && includeRegFee,
+          includeLockerFee,
+        };
 
-  {/* 10. PROFILE SETUP */}
-  {me && view === 'setup' && (
-    <div className="card">
-      <b style={{ fontSize: 18 }}>Library Details</b>
-      <label>Library name *</label><input id="ln" defaultValue={lib?.name || ''} />
-      <label>Library Mobile *</label><input id="lm" type="tel" maxLength={10} defaultValue={lib?.mob || ''} />
-      <label>Library address *</label><input id="la" defaultValue={lib?.addr || ''} />
-      <label>UPI ID</label><input id="lu" defaultValue={lib?.upi || ''} />
-      <label>Library Payment QR Code</label>
-      <input type="file" accept="image/*" onChange={async (e) => { if (e.target.files?.[0]) putLib({ ...lib, qr: await imgFit(e.target.files[0], 500) }); }} />
-      {lib?.qr && <img src={lib.qr} className="pv" alt="Payment QR" style={{ maxWidth: 160 }} />}
-      <label>Library Logo</label>
-      <input type="file" accept="image/*" onChange={async (e) => { if (e.target.files?.[0]) putLib({ ...lib, logo: await imgFit(e.target.files[0], 200) }); }} />
-      <button className="full" onClick={() => {
-        const n = document.getElementById('ln').value.trim(); const m = clean10(document.getElementById('lm').value); const a = document.getElementById('la').value.trim();
-        if (n && m.length === 10 && a) { putLib({ ...lib, name: n, mob: m, addr: a, upi: document.getElementById('lu').value.trim() }); setView('acc'); }
-      }}>Save</button>
-    </div>
-  )}
-
-  {/* 12. GOOGLE BACKUP & RESTORE VIEW */}
-  {me && view === 'bk' && (
-    <>
-      {renderGoogleBackupWidget(false)}
-      <button className="full" style={{ background: '#a65a66' }} onClick={() => setView(role === 'admin' ? 'dash' : 'list')}>Back</button>
-    </>
-  )}
-
-  {/* 13. SUPER ADMIN MASTER PANEL */}
-  {view === 'super' && (
-    <>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-        <button style={{ background: '#a65a66' }} onClick={() => { setSaSelectedLibStudents(null); setView(me ? 'acc' : 'auth'); }}>‹ Exit Master Panel</button>
-        <button onClick={loadSuperAdminList}>🔄 Refresh Live</button>
-      </div>
-      {saOfflineMode && (
-        <div className="card" style={{ background: '#fff7ed', border: '2px solid #f97316', color: '#9a3412' }}>
-          <span className="tag t-warn">⚠️ Server Unreachable · Google Backup Failover Mode</span>
-          <b style={{ fontSize: 17, marginTop: 6, color: '#7c2d12' }}>Showing Offline Backup Data in Dashboard</b>
-        </div>
-      )}
-      {renderGoogleBackupWidget(true)}
-      {saSelectedLibStudents && (
-        <div className="card" style={{ background: '#f8fafc', border: '1.5px solid #93c5fd' }}>
-          <div className="row">
-            <b style={{ fontSize: 17, margin: 0 }}>📋 {saSelectedLibStudents.libName} — Students ({saSelectedLibStudents.list.length})</b>
-            <button className="o" onClick={() => setSaSelectedLibStudents(null)}>Close ✕</button>
-          </div>
-          {saSelectedLibStudents.list.map((st, i) => (
-            <div key={st.id || i} style={{ borderTop: '1px dashed var(--bd)', padding: '6px 0', fontSize: 13 }}>
-              <b>{st.n}</b> ({st.sid || '-'}) · 📞 {st.p} · Seat: {st.seat || '-'}
-            </div>
-          ))}
-        </div>
-      )}
-      <div className="card">
-        <input placeholder="Search library name, owner or mobile..." value={saQ} onChange={(e) => setSaQ(e.target.value)} />
-        <select value={saFilter} onChange={(e) => setSaFilter(e.target.value)}>
-          <option value="all">All Libraries ({saList.length})</option><option value="trial">On Free Trial</option><option value="exp">Expired / Locked</option>
-        </select>
-      </div>
-      {saList
-        .filter((x) => {
-          const dl = daysLeft(x.exp || 0);
-          const isExp = x.is_locked || dl < 0;
-          if (saQ && !((x.lib_name || '') + (x.owner_name || '') + (x.owner_mobile || '')).toLowerCase().includes(saQ.toLowerCase())) return false;
-          if (saFilter === 'trial') return !isExp && /Trial/i.test(x.plan || '');
-          if (saFilter === 'exp') return isExp;
-          return true;
-        })
-        .map((x) => {
-          const dl = daysLeft(x.exp || 0);
-          const cachedStuList = saAllStudentsMap[x.lib_id] || [];
-          return (
-            <div key={x.lib_id} className="card">
-              <div className="row">
-                <div>
-                  <b style={{ fontSize: 17, margin: 0 }}>{x.lib_name}</b>
-                  <span>Owner: {x.owner_name} · 📞 {x.owner_mobile}<br />Plan: <b>{x.plan}</b> · Students: {x.students_count || cachedStuList.length || 0}/{x.seats_limit || 50}</span>
-                </div>
-                <span className={`tag ${x.is_locked || dl < 0 ? 't-bad' : 't-ok'}`}>{x.is_locked ? 'Locked' : dl < 0 ? `Expired ${-dl}d` : `Active · ${dl}d`}</span>
+        return (
+          <>
+            {icMode ? (
+              <div className="card" style={{ textAlign: 'center' }}>
+                {icPreviewUrl && <img alt="ID Card" src={icPreviewUrl} style={{ maxWidth: '100%', borderRadius: 12 }} />}
+                <br />
+                <span>Long-press or save the ID card image to share on WhatsApp or print.</span>
               </div>
-              <div className="acts">
-                <button style={{ background: '#2563eb' }} onClick={() => setSaSelectedLibStudents({ libName: x.lib_name, list: cachedStuList })}>👥 View Students ({cachedStuList.length})</button>
-                <button className="g" onClick={() => updateSuperLib(x.lib_id, { plan: 'Monthly Plan', exp: Math.max(x.exp || 0, Date.now()) + 30 * D, seats_limit: 50, is_locked: false })}>+30d (₹199)</button>
-                <button className="g" onClick={() => updateSuperLib(x.lib_id, { plan: '1 Year Plan (50 Seats)', exp: Math.max(x.exp || 0, Date.now()) + 365 * D, seats_limit: 50, is_locked: false })}>+1Yr 50s (₹2900)</button>
-                <button className="g" onClick={() => updateSuperLib(x.lib_id, { plan: '1 Year Unlimited (100+ Seats)', exp: Math.max(x.exp || 0, Date.now()) + 365 * D, seats_limit: 999, is_locked: false })}>+1Yr 100+ (₹5900)</button>
-                <button className="o" onClick={() => updateSuperLib(x.lib_id, { is_locked: !x.is_locked })}>{x.is_locked ? 'Unlock' : 'Lock'}</button>
-   </div>
-      </div>
-    );
-  })}
-</main>         
+            ) : s.st === 'temp' ? (
+              <>
+                <div className="card">
+                  <span className="tag t-warn">Pending verification</span>
+                  <b style={{ fontSize: 22, marginTop: 8 }}>{s.n}</b>
+                  <span>ID {s.sid || '-'} · Seat {s.seat || '-'} · {s.s}</span>
+                </div>
 
+                <div className="card" style={{ textAlign: 'center' }}>
+                  <span style={{ display: 'block', textAlign: 'left' }}>Fee for this shift</span>
+                  <b style={{ fontSize: 32, textAlign: 'left', margin: '4px 0 12px' }}>{inr(finalPay)}</b>
 
-      
+                  {lib?.qr ? (
+                    <img
+                      alt="Library Payment QR"
+                      src={lib.qr}
+                      style={{ maxWidth: 260, width: '100%', borderRadius: 14, border: '1px solid var(--bd)', margin: '0 auto 10px', display: 'block' }}
+                    />
+                  ) : lib?.upi ? (
+                    <img
+                      alt="Library UPI QR"
+                      src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(
+                        `upi://pay?pa=${lib.upi}&pn=${encodeURIComponent(lib.name || 'Library')}&am=${finalPay}&cu=INR`
+                      )}`}
+                      style={{ maxWidth: 240, width: '100%', borderRadius: 14, border: '1px solid var(--bd)', margin: '0 auto 10px', display: 'block' }}
+                    />
+                  ) : (
+                    <div style={{ padding: 14, background: '#f8fafc', borderRadius: 12, fontSize: 13, color: 'var(--mu)', marginBottom: 10 }}>
+                      Library QR not uploaded yet (Account → Profile mein Library QR upload karein)
+                    </div>
+                  )}
+
+                  <div style={{ margin: '10px 0', padding: 10, background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12 }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 8 }}>
+                      <label style={{ display: 'flex', gap: 4, alignItems: 'center', margin: 0 }}>
+                        <input type="checkbox" checked={isNewAdmission} onChange={(e) => setIsNewAdmission(e.target.checked)} />
+                        New Admission
+                      </label>
+                      <label style={{ display: 'flex', gap: 4, alignItems: 'center', margin: 0 }}>
+                        <input
+                          type="checkbox"
+                          disabled={!isNewAdmission}
+                          checked={isNewAdmission && includeRegFee}
+                          onChange={(e) => setIncludeRegFee(e.target.checked)}
+                        />
+                        Admission Fee (₹{Number(cfg?.fees?.registration ?? cfg?.registrationFee ?? 100)})
+                      </label>
+                      <label style={{ display: 'flex', gap: 4, alignItems: 'center', margin: 0 }}>
+                        <input type="checkbox" checked={includeLockerFee} onChange={(e) => setIncludeLockerFee(e.target.checked)} />
+                        Locker Fee (₹{Number(cfg?.fees?.locker ?? cfg?.lockerFee ?? 100)})
+                      </label>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+                      <input type="number" min="0" placeholder="Seat Reservation ₹" value={reservationFee || ''} onChange={(e) => setReservationFee(e.target.value)} />
+                      <input type="number" min="0" placeholder="Extra Add ₹" value={extraFee || ''} onChange={(e) => setExtraFee(e.target.value)} />
+                      <input type="number" min="0" placeholder="Discount ₹" value={discountAmt || ''} onChange={(e) => setDiscountAmt(e.target.value)} />
+                    </div>
+
+                    <div style={{ marginTop: 8, display: 'flex', justifyContent: 'space-between', fontWeight: 700, color: '#0f172a' }}>
+                      <span>Base ₹{baseFee} + Add ₹{regFee + lockerFee + resFee + extFee} - Disc ₹{disc}</span>
+                      <span>Final: {inr(finalPay)}</span>
+                    </div>
+                  </div>
+
+                  <div style={{ color: '#a65a66', fontWeight: 700, fontSize: 15, margin: '8px 0' }}>
+                    Scan to pay {inr(finalPay)} {lib?.upi ? `· UPI: ${lib.upi}` : ''}
+                  </div>
+
+                  <p style={{ fontSize: 13, color: '#9a3412', lineHeight: 1.5, textAlign: 'left', margin: '8px 0 14px' }}>
+                    This admission is now in Admission Requests. It stays pending in the students list until the Main Admin verifies the payment.
+                  </p>
+
+                  {s.payMode && (
+                    <div style={{ background: '#dcfce7', color: '#166534', padding: '10px 12px', borderRadius: 12, fontSize: 13 }}>
+                      ✓ {s.payMode} payment received (By {s.payCollectedBy || 'Staff'}) - Waiting for Main Admin verification
+                    </div>
+                  )}
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <button
+                      style={{ padding: '12px 10px', fontWeight: 700, fontSize: 15 }}
+                      onClick={() => markAdmissionPayment(s, 'Cash', feeBreakdown)}
+                    >
+                      Cash received ✓
+                    </button>
+
+                    <button
+                      style={{
+                        background: s.payMode === 'UPI' ? '#16a34a' : '#1d4ed8',
+                        color: '#fff',
+                        borderRadius: 12,
+                        padding: '12px 10px',
+                        fontWeight: 700,
+                        fontSize: 15,
+                      }}
+                      onClick={() => markAdmissionPayment(s, 'UPI', feeBreakdown)}
+                    >
+                      UPI received ✓
+                    </button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="card" style={{ textAlign: 'center' }}>
+                <span className="tag t-ok">Admission Complete ✓</span>
+                <b style={{ fontSize: 16, margin: '6px 0 10px' }}>Fee Receipt Preview</b>
+                {rcPreviewUrl && <img alt="Fee receipt" src={rcPreviewUrl} style={{ width: '100%', border: '1px solid var(--bd)', borderRadius: 14 }} />}
+                <div className="acts">
+                  <button className="g" onClick={() => downloadOrSharePdf(s, true)}>Share PDF on WhatsApp</button>
+                  <button onClick={() => downloadOrSharePdf(s, false)}>Save PDF</button>
+                  {s.em && (
+                    <button style={{ background: '#7c3aed' }} onClick={() => sendConfirmReceiptEmail(s, false)}>
+                      ✉️ Mail Receipt
+                    </button>
+                  )}
+                </div>
+                {mailStatus && <p style={{ fontSize: 13, color: 'var(--ok)', fontWeight: 600 }}>{mailStatus}</p>}
+              </div>
+            )}
+
+            <button className="full" style={{ background: '#a65a66' }} onClick={() => setView('list')}>
+              Go to students list
+            </button>
+          </>
+        );
+      })()}
+
+      {/* SETTINGS SCREEN */}
+      {me && view === 'settings' && (
+        <SettingsSection
+          lib={lib || me}
+          cfg={cfg}
+          putCfg={putCfg}
+          onBack={() => setView('acc')}
+          sbUrl={SB_URL}
+          sbKey={SB_KEY}
+        />
+      )}
+
+      {/* 10. PROFILE SETUP */}
+      {me && view === 'setup' && (
+        <div className="card">
+          <b style={{ fontSize: 18 }}>Library Details</b>
+          <label>Library name *</label><input id="ln" defaultValue={lib?.name || ''} />
+          <label>Library Mobile *</label><input id="lm" type="tel" maxLength={10} defaultValue={lib?.mob || ''} />
+          <label>Library address *</label><input id="la" defaultValue={lib?.addr || ''} />
+          <label>UPI ID</label><input id="lu" defaultValue={lib?.upi || ''} />
+          <label>Library Payment QR Code</label>
+          <input type="file" accept="image/*" onChange={async (e) => { if (e.target.files?.[0]) putLib({ ...lib, qr: await imgFit(e.target.files[0], 500) }); }} />
+          {lib?.qr && <img src={lib.qr} className="pv" alt="Payment QR" style={{ maxWidth: 160 }} />}
+          <label>Library Logo</label>
+          <input type="file" accept="image/*" onChange={async (e) => { if (e.target.files?.[0]) putLib({ ...lib, logo: await imgFit(e.target.files[0], 200) }); }} />
+          <button className="full" onClick={() => {
+            const n = document.getElementById('ln').value.trim(); const m = clean10(document.getElementById('lm').value); const a = document.getElementById('la').value.trim();
+            if (n && m.length === 10 && a) { putLib({ ...lib, name: n, mob: m, addr: a, upi: document.getElementById('lu').value.trim() }); setView('acc'); }
+          }}>Save</button>
+        </div>
+      )}
+
+      {/* 12. GOOGLE BACKUP & RESTORE VIEW */}
+      {me && view === 'bk' && (
+        <>
+          {renderGoogleBackupWidget(false)}
+          <button className="full" style={{ background: '#a65a66' }} onClick={() => setView(role === 'admin' ? 'dash' : 'list')}>Back</button>
+        </>
+      )}
+
+      {/* 13. SUPER ADMIN MASTER PANEL */}
+      {view === 'super' && (
+        <>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <button style={{ background: '#a65a66' }} onClick={() => { setSaSelectedLibStudents(null); setView(me ? 'acc' : 'auth'); }}>‹ Exit Master Panel</button>
+            <button onClick={loadSuperAdminList}>🔄 Refresh Live</button>
+          </div>
+          {saOfflineMode && (
+            <div className="card" style={{ background: '#fff7ed', border: '2px solid #f97316', color: '#9a3412' }}>
+              <span className="tag t-warn">⚠️ Server Unreachable · Google Backup Failover Mode</span>
+              <b style={{ fontSize: 17, marginTop: 6, color: '#7c2d12' }}>Showing Offline Backup Data in Dashboard</b>
+            </div>
+          )}
+          {renderGoogleBackupWidget(true)}
+          {saSelectedLibStudents && (
+            <div className="card" style={{ background: '#f8fafc', border: '1.5px solid #93c5fd' }}>
+              <div className="row">
+                <b style={{ fontSize: 17, margin: 0 }}>📋 {saSelectedLibStudents.libName} — Students ({saSelectedLibStudents.list.length})</b>
+                <button className="o" onClick={() => setSaSelectedLibStudents(null)}>Close ✕</button>
+              </div>
+              {saSelectedLibStudents.list.map((st, i) => (
+                <div key={st.id || i} style={{ borderTop: '1px dashed var(--bd)', padding: '6px 0', fontSize: 13 }}>
+                  <b>{st.n}</b> ({st.sid || '-'}) · 📞 {st.p} · Seat: {st.seat || '-'}
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="card">
+            <input placeholder="Search library name, owner or mobile..." value={saQ} onChange={(e) => setSaQ(e.target.value)} />
+            <select value={saFilter} onChange={(e) => setSaFilter(e.target.value)}>
+              <option value="all">All Libraries ({saList.length})</option><option value="trial">On Free Trial</option><option value="exp">Expired / Locked</option>
+            </select>
+          </div>
+          {saList
+            .filter((x) => {
+              const dl = daysLeft(x.exp || 0);
+              const isExp = x.is_locked || dl < 0;
+              if (saQ && !((x.lib_name || '') + (x.owner_name || '') + (x.owner_mobile || '')).toLowerCase().includes(saQ.toLowerCase())) return false;
+              if (saFilter === 'trial') return !isExp && /Trial/i.test(x.plan || '');
+              if (saFilter === 'exp') return isExp;
+              return true;
+            })
+            .map((x) => {
+              const dl = daysLeft(x.exp || 0);
+              const cachedStuList = saAllStudentsMap[x.lib_id] || [];
+              return (
+                <div key={x.lib_id} className="card">
+                  <div className="row">
+                    <div>
+                      <b style={{ fontSize: 17, margin: 0 }}>{x.lib_name}</b>
+                      <span>Owner: {x.owner_name} · 📞 {x.owner_mobile}<br />Plan: <b>{x.plan}</b> · Students: {x.students_count || cachedStuList.length || 0}/{x.seats_limit || 50}</span>
+                    </div>
+                    <span className={`tag ${x.is_locked || dl < 0 ? 't-bad' : 't-ok'}`}>{x.is_locked ? 'Locked' : dl < 0 ? `Expired ${-dl}d` : `Active · ${dl}d`}</span>
+                  </div>
+                  <div className="acts">
+                    <button style={{ background: '#2563eb' }} onClick={() => setSaSelectedLibStudents({ libName: x.lib_name, list: cachedStuList })}>👥 View Students ({cachedStuList.length})</button>
+                    <button className="g" onClick={() => updateSuperLib(x.lib_id, { plan: 'Monthly Plan', exp: Math.max(x.exp || 0, Date.now()) + 30 * D, seats_limit: 50, is_locked: false })}>+30d (₹199)</button>
+                    <button className="g" onClick={() => updateSuperLib(x.lib_id, { plan: '1 Year Plan (50 Seats)', exp: Math.max(x.exp || 0, Date.now()) + 365 * D, seats_limit: 50, is_locked: false })}>+1Yr 50s (₹2900)</button>
+                    <button className="g" onClick={() => updateSuperLib(x.lib_id, { plan: '1 Year Unlimited (100+ Seats)', exp: Math.max(x.exp || 0, Date.now()) + 365 * D, seats_limit: 999, is_locked: false })}>+1Yr 100+ (₹5900)</button>
+                    <button className="o" onClick={() => updateSuperLib(x.lib_id, { is_locked: !x.is_locked })}>{x.is_locked ? 'Unlock' : 'Lock'}</button>
+                  </div>
+                </div>
+              );
+            })}
+        </>
+      )}
+    </main>
+
+    {/* BOTTOM NAVIGATION BAR */}
+    {me && !['setup', 'auth', 'lock', 'super'].includes(view) && (
+      <nav>
+        {role === 'admin' && <button className={view === 'dash' ? 'on' : ''} onClick={() => setView('dash')}>📊<br />Dashboard</button>}
+        <button className={['list', 'sp', 'pay'].includes(view) ? 'on' : ''} onClick={() => setView('list')}>👥<br />Students</button>
+        <button className={view === 'add' ? 'on' : ''} onClick={() => setView('add')}>➕<br />Add</button>
+        <button className={['acc', 'sub', 'wa', 'bk'].includes(view) ? 'on' : ''} onClick={() => setView('acc')}>⚙️<br />Account</button>
+      </nav>
+    )}
+  </>
+);
