@@ -3457,12 +3457,11 @@ pdfFilename: item.pdfName || undefined,
                 <button className="g" onClick={() => updateSuperLib(x.lib_id, { plan: '1 Year Plan (50 Seats)', exp: Math.max(x.exp || 0, Date.now()) + 365 * D, seats_limit: 50, is_locked: false })}>+1Yr 50s (₹2900)</button>
                 <button className="g" onClick={() => updateSuperLib(x.lib_id, { plan: '1 Year Unlimited (100+ Seats)', exp: Math.max(x.exp || 0, Date.now()) + 365 * D, seats_limit: 999, is_locked: false })}>+1Yr 100+ (₹5900)</button>
                 <button className="o" onClick={() => updateSuperLib(x.lib_id, { is_locked: !x.is_locked })}>{x.is_locked ? 'Unlock' : 'Lock'}</button>
-              </div>
-            </div>
-          );
-        })}
-    </>
-  )}
+   </div>
+      </div>
+    );
+  })}
+</main>         
 </main>
 
       
