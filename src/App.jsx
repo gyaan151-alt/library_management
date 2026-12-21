@@ -147,10 +147,17 @@ export default function App() {
   const [subTab, setSubTab] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [mailStatus, setMailStatus] = useState('');
-const [showSettings, setShowSettings] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [showBackup, setShowBackup] = useState(false);
   const [showEmailList, setShowEmailList] = useState(false);
   const [showWaList, setShowWaList] = useState(false);
+  const [isNewAdmission, setIsNewAdmission] = useState(true);
+  const [includeRegFee, setIncludeRegFee] = useState(true);
+  const [includeLockerFee, setIncludeLockerFee] = useState(false);
+  const [reservationFee, setReservationFee] = useState(0);
+  const [extraFee, setExtraFee] = useState(0);
+  const [discountAmt, setDiscountAmt] = useState(0);
+
   const [isSignup, setIsSignup] = useState(false);
   const [isForgot, setIsForgot] = useState(false);
   const [fgForm, setFgForm] = useState({ mob: '', libName: '', newPw: '' });
@@ -3234,7 +3241,82 @@ pdfFilename: item.pdfName || undefined,
                       </div>
                     )}
 
-                    <div style={{ color: '#a65a66', fontWeight: 700, fontSize: 15, margin: '8px 0' }}>
+                {(() => {
+  const baseFee = Number(s.fee || 0);
+  const regFee = isNewAdmission && includeRegFee ? Number(cfg?.fees?.registration ?? cfg?.registrationFee ?? 100) : 0;
+  const lockerFee = includeLockerFee ? Number(cfg?.fees?.locker ?? cfg?.lockerFee ?? 100) : 0;
+  const resFee = Math.max(0, Number(reservationFee) || 0);
+  const extFee = Math.max(0, Number(extraFee) || 0);
+  const disc = Math.max(0, Number(discountAmt) || 0);
+  const finalPay = Math.max(0, baseFee + regFee + lockerFee + resFee + extFee - disc);
+
+  return (
+    <>
+      <div style={{ margin: '10px 0', padding: 10, background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 8 }}>
+          <label style={{ display: 'flex', gap: 4, alignItems: 'center', margin: 0 }}>
+            <input type="checkbox" checked={isNewAdmission} onChange={(e) => setIsNewAdmission(e.target.checked)} />
+            New Admission
+          </label>
+          <label style={{ display: 'flex', gap: 4, alignItems: 'center', margin: 0 }}>
+            <input type="checkbox" disabled={!isNewAdmission} checked={isNewAdmission && includeRegFee} onChange={(e) => setIncludeRegFee(e.target.checked)} />
+            Admission Fee (₹{Number(cfg?.fees?.registration ?? cfg?.registrationFee ?? 100)})
+          </label>
+          <label style={{ display: 'flex', gap: 4, alignItems: 'center', margin: 0 }}>
+            <input type="checkbox" checked={includeLockerFee} onChange={(e) => setIncludeLockerFee(e.target.checked)} />
+            Locker Fee (₹{Number(cfg?.fees?.locker ?? cfg?.lockerFee ?? 100)})
+          </label>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+          <input type="number" min="0" placeholder="Seat Reservation ₹" value={reservationFee || ''} onChange={(e) => setReservationFee(e.target.value)} />
+          <input type="number" min="0" placeholder="Extra Add ₹" value={extraFee || ''} onChange={(e) => setExtraFee(e.target.value)} />
+          <input type="number" min="0" placeholder="Discount ₹" value={discountAmt || ''} onChange={(e) => setDiscountAmt(e.target.value)} />
+        </div>
+
+        <div style={{ marginTop: 8, display: 'flex', justifyContent: 'space-between', fontWeight: 700, color: '#0f172a' }}>
+          <span>Base ₹{baseFee} + Add ₹{regFee + lockerFee + resFee + extFee} - Disc ₹{disc}</span>
+          <span>Final: {inr(finalPay)}</span>
+        </div>
+      </div>
+
+      <div style={{ color: '#a65a66', fontWeight: 700, fontSize: 15, margin: '8px 0' }}>
+        Scan to pay {inr(finalPay)} {lib?.upi ? `· UPI: ${lib.upi}` : ''}
+      </div>
+    </>
+  );
+})()}
+
+  return (
+    <div style={{ margin: '10px 0', padding: 10, background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 8 }}>
+        <label style={{ display: 'flex', gap: 4, alignItems: 'center', margin: 0 }}>
+          <input type="checkbox" checked={isNewAdmission} onChange={(e) => setIsNewAdmission(e.target.checked)} />
+          New Admission
+        </label>
+        <label style={{ display: 'flex', gap: 4, alignItems: 'center', margin: 0 }}>
+          <input type="checkbox" disabled={!isNewAdmission} checked={isNewAdmission && includeRegFee} onChange={(e) => setIncludeRegFee(e.target.checked)} />
+          Admission Fee (₹{Number(cfg?.fees?.registration ?? cfg?.registrationFee ?? 100)})
+        </label>
+        <label style={{ display: 'flex', gap: 4, alignItems: 'center', margin: 0 }}>
+          <input type="checkbox" checked={includeLockerFee} onChange={(e) => setIncludeLockerFee(e.target.checked)} />
+          Locker Fee (₹{Number(cfg?.fees?.locker ?? cfg?.lockerFee ?? 100)})
+        </label>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+        <input type="number" min="0" placeholder="Seat Reservation ₹" value={reservationFee || ''} onChange={(e) => setReservationFee(e.target.value)} />
+        <input type="number" min="0" placeholder="Extra Add ₹" value={extraFee || ''} onChange={(e) => setExtraFee(e.target.value)} />
+        <input type="number" min="0" placeholder="Discount ₹" value={discountAmt || ''} onChange={(e) => setDiscountAmt(e.target.value)} />
+      </div>
+
+      <div style={{ marginTop: 8, display: 'flex', justifyContent: 'space-between', fontWeight: 700, color: '#0f172a' }}>
+        <span>Base ₹{baseFee} + Add ₹{regFee + lockerFee + resFee + extFee} - Disc ₹{disc}</span>
+        <span>Final: {inr(finalPay)}</span>
+      </div>
+    </div>
+  );
+})()}
                       Scan to pay {inr(s.fee)} {lib?.upi ? `· UPI: ${lib.upi}` : ''}
                     </div>
 
