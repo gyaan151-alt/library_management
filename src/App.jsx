@@ -3356,9 +3356,10 @@ pdfFilename: item.pdfName || undefined,
                         onClick={() => markAdmissionPayment(s, 'UPI')}
                       >
                         UPI received ✓
-                      </button>
-                   </div>
+                     </button>
       </div>
+      </div>
+    </>
     ) : (
       
                 <div className="card" style={{ textAlign: 'center' }}>
