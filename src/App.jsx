@@ -3482,11 +3482,11 @@ pdfFilename: item.pdfName || undefined,
               })}
           </>
         )}
-      </main>
+    </main>
 
-      {/* BOTTOM NAVIGATION BAR */}
-      {me && !['setup', 'auth', 'lock', 'super'].includes(view) && (
-        <nav>
+    {/* BOTTOM NAVIGATION BAR */}
+    {me && !['setup', 'auth', 'lock', 'super'].includes(view) && (
+      <nav>
           {role === 'admin' && <button className={view === 'dash' ? 'on' : ''} onClick={() => setView('dash')}>📊<br />Dashboard</button>}
           <button className={['list', 'sp', 'pay'].includes(view) ? 'on' : ''} onClick={() => setView('list')}>👥<br />Students</button>
           <button className={view === 'add' ? 'on' : ''} onClick={() => setView('add')}>➕<br />Add</button>
