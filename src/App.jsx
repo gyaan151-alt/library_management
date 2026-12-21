@@ -3317,50 +3317,44 @@ pdfFilename: item.pdfName || undefined,
     </div>
   );
 })()}
-                      Scan to pay {inr(s.fee)} {lib?.upi ? `· UPI: ${lib.upi}` : ''}
-                    </div>
+                    <div style={{ color: '#a65a66', fontWeight: 700, fontSize: 15, margin: '8px 0' }}>
+        Scan to pay {inr(s.feeBreakdown?.finalPay ?? s.fee)} {lib?.upi ? `· UPI: ${lib.upi}` : ''}
+      </div>
 
-                    <p style={{ fontSize: 13, color: '#9a3412', lineHeight: 1.5, textAlign: 'left', margin: '8px 0 14px' }}>
-                      This admission is now in Admission Requests. It stays pending in the students list until the Main Admin verifies the payment.
-                    </p>
+      <p style={{ fontSize: 13, color: '#9a3412', lineHeight: 1.5, textAlign: 'left', margin: '8px 0 14px' }}>
+        This admission is now in Admission Requests. It stays pending in the students list until the Main Admin verifies the payment.
+      </p>
 
-                    {s.payMode && (
-                      <div style={{ background: '#dcfce7', color: '#166534', padding: '10px 12px', borderRadius: 12, fontSize: 13, fontWeight: 700, marginBottom: 12 }}>
-                        ✓ {s.payMode} payment received (By {s.payCollectedBy || 'Staff'}) — Waiting for Main Admin verification
-                      </div>
-                    )}
+      {s.payMode && (
+        <div style={{ background: '#dcfce7', color: '#166534', padding: '10px 12px', borderRadius: 12, fontSize: 13 }}>
+          ✓ {s.payMode} payment received (By {s.payCollectedBy || 'Staff'}) - Waiting for Main Admin verification
+        </div>
+      )}
 
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                      <button
-                        style={{
-                          background: s.payMode === 'Cash' ? '#16a34a' : '#1d4ed8',
-                          color: '#fff',
-                          borderRadius: 12,
-                          padding: '12px 10px',
-                          fontWeight: 700,
-                          fontSize: 15,
-                        }}
-                        onClick={() => markAdmissionPayment(s, 'Cash')}
-                      >
-                        Cash received ✓
-                      </button>
-                      <button
-                        style={{
-                          background: s.payMode === 'UPI' ? '#16a34a' : '#1d4ed8',
-                          color: '#fff',
-                          borderRadius: 12,
-                          padding: '12px 10px',
-                          fontWeight: 700,
-                          fontSize: 15,
-                        }}
-                        onClick={() => markAdmissionPayment(s, 'UPI')}
-                      >
-                        UPI received ✓
-  </button>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <button
+          style={{ padding: '12px 10px', fontWeight: 700, fontSize: 15 }}
+          onClick={() => markAdmissionPayment(s, 'Cash')}
+        >
+          Cash received ✓
+        </button>
+
+        <button
+          style={{
+            background: s.payMode === 'UPI' ? '#16a34a' : '#1d4ed8',
+            color: '#fff',
+            borderRadius: 12,
+            padding: '12px 10px',
+            fontWeight: 700,
+            fontSize: 15,
+          }}
+          onClick={() => markAdmissionPayment(s, 'UPI')}
+        >
+          UPI received ✓
+        </button>
       </div>
     </div>
-    ) : (
-
+  ) : (
                 <div className="card" style={{ textAlign: 'center' }}>
                   <span className="tag t-ok">Admission Complete ✓</span>
                   <b style={{ fontSize: 16, margin: '6px 0 10px' }}>Fee Receipt Preview</b>
