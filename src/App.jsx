@@ -3480,8 +3480,7 @@ pdfFilename: item.pdfName || undefined,
                   </div>
                 );
               })}
-          </>
-        )}
+      
     </main>
 
     {/* BOTTOM NAVIGATION BAR */}
