@@ -3373,11 +3373,10 @@ pdfFilename: item.pdfName || undefined,
               )}
               <button className="full" style={{ background: '#a65a66' }} onClick={() => setView('list')}>
                 Go to students list
-              </button>
-            </>
-          );
-        })()}
-         {/* SETTINGS SCREEN */}
+             </button>
+        </>
+      ) : null}
+      {/* SETTINGS SCREEN */}
 {me && view === 'settings' && (
         <SettingsSection
           lib={lib || me}
