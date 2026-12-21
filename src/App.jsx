@@ -3357,10 +3357,10 @@ pdfFilename: item.pdfName || undefined,
                       >
                         UPI received ✓
                       </button>
-                    </div>
-                  </div>
-                </>
-              ) : (
+                   </div>
+      </div>
+    ) : (
+      
                 <div className="card" style={{ textAlign: 'center' }}>
                   <span className="tag t-ok">Admission Complete ✓</span>
                   <b style={{ fontSize: 16, margin: '6px 0 10px' }}>Fee Receipt Preview</b>
