@@ -149,6 +149,8 @@ export default function App() {
   const [mailStatus, setMailStatus] = useState('');
 const [showSettings, setShowSettings] = useState(false);
   const [showBackup, setShowBackup] = useState(false);
+  const [showEmailList, setShowEmailList] = useState(false);
+  const [showWaList, setShowWaList] = useState(false);
   const [isSignup, setIsSignup] = useState(false);
   const [isForgot, setIsForgot] = useState(false);
   const [fgForm, setFgForm] = useState({ mob: '', libName: '', newPw: '' });
@@ -1755,36 +1757,106 @@ const renderDashboardCharts = () => {
 {showBackup && renderGoogleBackupWidget(false)}
 
             {/* AUTO EMAIL & WHATSAPP RENEWAL REMINDERS */}
-            <div className="card" style={{ borderLeft: '5px solid #7c3aed' }}>
-              <div className="row" style={{ alignItems: 'center' }}>
-                <div>
-                  <b style={{ fontSize: 16, margin: 0, color: '#5b21b6' }}>📧 Auto Email Renewal Reminder (Resend)</b>
-                  <span style={{ display: 'block', marginTop: 2 }}>Window: <b>-2 to +2d</b> · Due: <b>{autoEmailWindowList.length}</b></span>
-                </div>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 4, margin: 0, fontSize: 12, fontWeight: 700 }}>
-                  <input type="checkbox" style={{ width: 'auto', margin: 0 }} checked={cfg.emailAuto?.autoRenewalRem !== false} onChange={(e) => putCfg({ ...cfg, emailAuto: { ...cfg.emailAuto, autoRenewalRem: e.target.checked } })} />
-                  Auto ON
-                </label>
+<div className="card" style={{ borderLeft: '5px solid #7c3aed' }}>
+        <div
+          className="row"
+          style={{ alignItems: 'center', cursor: 'pointer' }}
+          onClick={() => setShowEmailList((p) => !p)}
+        >
+          <div>
+            <b style={{ fontSize: 16, margin: 0, color: '#5b21b6' }}>Auto Email Renewal Reminder (Resend)</b>
+            <span style={{ display: 'block', marginTop: 2 }}>
+              Window: <b>-2 to +2d</b> · Due: <b>{autoEmailWindowList.length}</b>
+            </span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <label
+              style={{ display: 'flex', alignItems: 'center', gap: 4, margin: 0, fontSize: 12, fontWeight: 700 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <input
+                type="checkbox"
+                style={{ width: 'auto', margin: 0 }}
+                checked={cfg?.emailAuto?.autoRenewalRem !== false}
+                onChange={(e) => putCfg({ ...cfg, emailAuto: { ...(cfg?.emailAuto || {}), autoRenewalRem: e.target.checked } })}
+              />
+              Auto ON
+            </label>
+            <button
+              type="button"
+              style={{
+                padding: '5px 12px',
+                fontSize: 12,
+                fontWeight: 700,
+                borderRadius: 999,
+                border: 'none',
+                background: '#2563eb',
+                color: '#fff',
+                cursor: 'pointer',
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowEmailList((p) => !p);
+              }}
+            >
+              {showEmailList ? 'Hide List' : 'Open List'}
+            </button>
+          </div>
+        </div>
+        {showEmailList && (
+          <>
+            {mailStatus && <p style={{ fontSize: 12, color: 'var(--ok)', fontWeight: 600, margin: '6px 0 0' }}>{mailStatus}</p>}
+            {autoEmailWindowList.map((s) => (
+              <div key={s.id} style={{ borderTop: '1px dashed var(--bd)', padding: '8px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ fontSize: 13 }}><b>{s.n}</b> · {s.em}<br /><span style={{ color: 'var(--mu)' }}>Seat {s.seat || '-'} · Exp: {new Date(s.exp).toLocaleDateString()}</span></div>
+                <button style={{ padding: '5px 10px', fontSize: 12, background: '#7c3aed' }} onClick={() => sendRenewalReminderEmail(s, false)}>Send Mail</button>
               </div>
-              {mailStatus && <p style={{ fontSize: 12, color: 'var(--ok)', fontWeight: 600, margin: '6px 0 0' }}>{mailStatus}</p>}
-              {autoEmailWindowList.map((s) => (
-                <div key={s.id} style={{ borderTop: '1px dashed var(--bd)', padding: '8px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div style={{ fontSize: 13 }}><b>{s.n}</b> · {s.em}<br /><span style={{ color: 'var(--mu)' }}>Seat {s.seat || '-'} · Exp: {new Date(s.exp).toLocaleDateString('en-IN')}</span></div>
-                  <button style={{ padding: '5px 10px', fontSize: 12, background: '#7c3aed' }} onClick={() => sendRenewalReminderEmail(s, false)}>Send Mail</button>
-                </div>
-              ))}
-            </div>
+            ))}
+          </>
+        )}
+      </div>
+         <div className="card" style={{ borderLeft: '5px solid #25a244' }}>
+        <div
+          className="row"
+          style={{ alignItems: 'center', cursor: 'pointer' }}
+          onClick={() => setShowWaList((p) => !p)}
+        >
+          <div>
+            <b style={{ fontSize: 16, margin: 0, color: '#15803d' }}>Auto WhatsApp Renewal Reminder (-2 to +2d)</b>
+            <span style={{ display: 'block', marginTop: 2 }}>WA Due: <b>{autoWaWindowList.length}</b></span>
+          </div>
+          <button
+            type="button"
+            style={{
+              padding: '5px 12px',
+              fontSize: 12,
+              fontWeight: 700,
+              borderRadius: 999,
+              border: 'none',
+              background: '#16a34a',
+              color: '#fff',
+              cursor: 'pointer',
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              setShowWaList((p) => !p);
+            }}
+          >
+            {showWaList ? 'Hide List' : 'Open List'}
+          </button>
+        </div>
 
-            <div className="card" style={{ borderLeft: '5px solid #25a244' }}>
-              <b style={{ fontSize: 16, margin: 0, color: '#15803d' }}>💬 Auto WhatsApp Renewal Reminder (-2 to +2d)</b>
-              <span style={{ display: 'block', marginTop: 2 }}>WA Due: <b>{autoWaWindowList.length}</b></span>
-              {autoWaWindowList.map((s) => (
-                <div key={s.id} style={{ borderTop: '1px dashed var(--bd)', padding: '8px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div style={{ fontSize: 13 }}><b>{s.n}</b> · {s.p}<br /><span style={{ color: 'var(--mu)' }}>Seat {s.seat || '-'} · {inr(s.fee)}</span></div>
-                  <button style={{ padding: '5px 10px', fontSize: 12, background: '#25a244' }} onClick={() => sendAutoRemWa(s)}>Send WA</button>
-                </div>
-              ))}
-            </div>
+        {showWaList && (
+          <>
+            {autoWaWindowList.map((s) => (
+              <div key={s.id} style={{ borderTop: '1px dashed var(--bd)', padding: '8px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ fontSize: 13 }}><b>{s.n}</b> · {s.ph}<br /><span style={{ color: 'var(--mu)' }}>Seat {s.seat || '-'} · {inr(s.fee)}</span></div>
+                <button style={{ padding: '5px 10px', fontSize: 12, background: '#25a244' }} onClick={() => sendAutoRemWa(s)}>Send WA</button>
+              </div>
+            ))}
+          </>
+        )}
+      </div>  
 
             <div className="card" style={{ background: '#fef3c7', color: '#78350f' }}>
               <span style={{ color: '#92400e' }}>Expected earning this month</span>
