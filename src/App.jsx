@@ -1097,10 +1097,9 @@ export default function App() {
       finally { setBookBusy(false); }
     };
 
-    return (
-      <main style={{ maxWidth: 520, margin: '0 auto', padding: 14 }}>
-        
-<div className="card">
+   return (
+    <main style={{ maxWidth: 520, margin: '0 auto', padding: 14 }}>
+      <div className="card">
         <b style={{ fontSize: 20 }}>📚 {bookMeta.lib || 'Library'} — Online Admission &amp; Seat Booking</b>
         {qrAdmissionStep === 'done' || bookDone ? (
           <div style={{ marginTop: 14, padding: 18, background: '#ecfdf5', borderRadius: 14, color: '#065f46', textAlign: 'center' }}>
@@ -1152,6 +1151,7 @@ export default function App() {
     </main>
   );
 }
+
   // PUBLIC ATTENDANCE QR SCANNER PAGE (?attqr=...)
   if (attQrParam) {
     let attMeta = { lid: '', lib: 'Library' };
