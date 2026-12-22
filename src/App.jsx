@@ -1108,7 +1108,22 @@ export default function App() {
           </div>
         ) : qrAdmissionStep === 'pay' ? (
           <div style={{ marginTop: 12 }}>
-           {typeof renderPendingQrCard === 'function' ? renderPendingQrCard(qrAdmissionDraft || bookForm) : null}
+           <div style={{ padding: 14, border: '1px solid #d1d5db', borderRadius: 12, background: '#fff', textAlign: 'center' }}>
+              <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 6 }}>Scan &amp; Pay Admission Fee</div>
+              <div style={{ fontSize: 13, color: '#4b5563', marginBottom: 10 }}>
+                UPI ID: <b>srlibrary@ybl</b>
+              </div>
+              <img
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
+                  `upi://pay?pa=srlibrary@ybl&pn=${encodeURIComponent(bookMeta.lib || 'Library')}&cu=INR`
+                )}`}
+                alt="Payment QR"
+                style={{ width: 180, height: 180, borderRadius: 10, margin: '0 auto', display: 'block' }}
+              />
+              <div style={{ fontSize: 12, color: '#6b7280', marginTop: 8 }}>
+                Payment ke baad niche <b>Confirm &amp; Submit Request</b> dabayein.
+              </div>
+            </div>
             <div className="acts" style={{ marginTop: 12 }}>
               <button className="o" onClick={() => setQrAdmissionStep('form')}>‹ Back</button>
               <button
