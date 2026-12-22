@@ -1200,6 +1200,7 @@ const resolvedFee = Number(bookForm.fee || shiftObj.fee || shiftObj.price || shi
       </div>
     </main>
   );
+  }
   // PUBLIC ATTENDANCE QR SCANNER PAGE (?attqr=...)
   if (attQrParam) {
     let attMeta = { lid: '', lib: 'Library' };
