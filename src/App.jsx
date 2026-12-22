@@ -1157,20 +1157,20 @@ const resolvedFee = Number(bookForm.fee || shiftObj.fee || shiftObj.price || shi
             })()}
             <div className="acts" style={{ marginTop: 12 }}>
               <button className="o" onClick={() => setQrAdmissionStep('form')}>‹ Back</button>
-              <button
-                className="g"
-                disabled={bookBusy}
-                onClick={async () => {
-                  try {
-                    await submitPublicBooking();
-                    setQrAdmissionStep('done');
-                  } catch (err) {
-                    console.error(err);
-                  }
-                }}
-              >
-                {bookBusy ? 'Submitting...' : 'Confirm & Submit Request'}
-              </button>
+             <button
+  className="g"
+  disabled={bookBusy}
+  onClick={async () => {
+    try {
+      await submitPublicBooking();
+      setQrAdmissionStep('done');
+    } catch (err) {
+      console.error(err);
+    }
+  }}
+>
+  {bookBusy ? 'Submitting...' : 'Confirm & Submit Request'}
+</button>
             </div>
           </div>
         ) : (
