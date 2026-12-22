@@ -12,8 +12,8 @@ const SUPPORT_MOB = import.meta.env.VITE_SUPPORT_MOBILE || '9244140220';
 const SUPER_ADMIN_MOB = import.meta.env.VITE_SUPER_ADMIN_MOBILE || '9244140220';
 
 const SAAS_PLANS = [
-  { id: 'm199', name: 'Monthly Plan', seats: 'Up to 50 seats', days: 30, price: 199, badge: 'Starter' },
-  { id: 'y2900', name: '1 Year Plan (Up to 50 Seats)', seats: 'Max 50 seats', days: 365, price: 2900, badge: 'Popular' },
+  { id: 'm499', name: 'Monthly Plan', seats: 'Up to 50 seats', days: 30, price: 499, badge: 'Starter' },
+  { id: 'y3900', name: '1 Year Plan (Up to 50 Seats)', seats: 'Max 50 seats', days: 365, price: 3900, badge: 'Popular' },
   { id: 'y5900', name: '1 Year Unlimited Plan (100+ Seats)', seats: 'More than 100 seats', days: 365, price: 5900, badge: 'Best Value' },
 ];
 
@@ -151,6 +151,8 @@ export default function App() {
   const [showBackup, setShowBackup] = useState(false);
   const [showEmailList, setShowEmailList] = useState(false);
   const [showWaList, setShowWaList] = useState(false);
+  const [qrAdmissionStep, setQrAdmissionStep] = useState('form'); // 'form' | 'pay' | 'done'
+  const [qrAdmissionDraft, setQrAdmissionDraft] = useState(null);
   const [isNewAdmission, setIsNewAdmission] = useState(true);
   const [includeRegFee, setIncludeRegFee] = useState(true);
   const [includeLockerFee, setIncludeLockerFee] = useState(false);
@@ -1099,26 +1101,72 @@ export default function App() {
       <main style={{ maxWidth: 520, margin: '0 auto', padding: 14 }}>
         <div className="card">
           <b style={{ fontSize: 20 }}>📚 {bookMeta.lib || 'Library'} — Online Admission &amp; Seat Booking</b>
-          {bookDone ? (
-            <div style={{ marginTop: 14, padding: 18, background: '#ecfdf5', borderRadius: 14, color: '#065f46', textAlign: 'center' }}>
-              <b style={{ fontSize: 19 }}>🎉 Admission Request Submitted!</b>
-              <span style={{ display: 'block', marginTop: 6 }}>Aapki booking library admin ko bhej di gayi hai.</span>
-            </div>
-          ) : (
-            <div style={{ marginTop: 10 }}>
-              <label>Student Name *</label><input value={bookForm.n} onChange={(e) => setBookForm({ ...bookForm, n: e.target.value })} />
-              <label>WhatsApp Number (10 digits) *</label><input type="tel" maxLength={10} value={bookForm.p} onChange={(e) => setBookForm({ ...bookForm, p: e.target.value })} />
-              <label>Email ID</label><input type="email" value={bookForm.em} onChange={(e) => setBookForm({ ...bookForm, em: e.target.value })} />
-              <label>Preferred Shift</label>
-              <select value={bookForm.s} onChange={(e) => setBookForm({ ...bookForm, s: e.target.value })}>
-                {DEFAULT_SHIFTS.map((x) => <option key={x.n}>{x.n}</option>)}
-              </select>
-              <label>Parent Name</label><input value={bookForm.par} onChange={(e) => setBookForm({ ...bookForm, par: e.target.value })} />
-              <label>Date of Birth</label><input type="date" value={bookForm.dob} onChange={(e) => setBookForm({ ...bookForm, dob: e.target.value })} />
-              <label>Address</label><input value={bookForm.a} onChange={(e) => setBookForm({ ...bookForm, a: e.target.value })} />
-              <button className="full g" disabled={bookBusy} onClick={submitPublicBooking}>{bookBusy ? 'Submitting...' : 'Submit Admission Booking ✓'}</button>
-            </div>
-          )}
+         {qrAdmissionStep === 'done' || bookDone ? (
+        <div style={{ marginTop: 14, padding: 18, background: '#ecfdf5', borderRadius: 14, color: '#065f46', textAlign: 'center' }}>
+          <b style={{ fontSize: 19 }}>Admission Request Submitted!</b>
+          <span style={{ display: 'block', marginTop: 6 }}>Aapki booking library admin ko bhej di gayi hai.</span>
+        </div>
+      ) : qrAdmissionStep === 'pay' ? (
+        <div style={{ marginTop: 12 }}>
+          {renderPendingQrCard(qrAdmissionDraft || bookForm)}
+          <div className="acts" style={{ marginTop: 12 }}>
+            <button className="o" onClick={() => setQrAdmissionStep('form')}>‹ Back</button>
+            <button
+              className="g"
+              disabled={bookBusy}
+              onClick={async () => {
+                await submitPublicBooking();
+                setQrAdmissionStep('done');
+              }}
+            >
+              {bookBusy ? 'Submitting...' : 'Confirm & Submit Request'}
+            </button>
+         {qrAdmissionStep === 'done' || bookDone ? (
+        <div style={{ marginTop: 14, padding: 18, background: '#ecfdf5', borderRadius: 14, color: '#065f46', textAlign: 'center' }}>
+          <b style={{ fontSize: 19 }}>Admission Request Submitted!</b>
+          <span style={{ display: 'block', marginTop: 6 }}>Aapki booking library admin ko bhej di gayi hai.</span>
+        </div>
+      ) : qrAdmissionStep === 'pay' ? (
+        <div style={{ marginTop: 12 }}>
+          {renderPendingQrCard(qrAdmissionDraft || bookForm)}
+          <div className="acts" style={{ marginTop: 12 }}>
+            <button className="o" onClick={() => setQrAdmissionStep('form')}>‹ Back</button>
+            <button
+              className="g"
+              disabled={bookBusy}
+              onClick={async () => {
+                await submitPublicBooking();
+                setQrAdmissionStep('done');
+              }}
+            >
+              {bookBusy ? 'Submitting...' : 'Confirm & Submit Request'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div style={{ marginTop: 10 }}>
+          <label>Student Name *</label><input value={bookForm.n} onChange={(e) => setBookForm({ ...bookForm, n: e.target.value })} />
+          <label>WhatsApp Number (10 digits) *</label><input type="tel" maxLength={10} value={bookForm.p} onChange={(e) => setBookForm({ ...bookForm, p: e.target.value })} />
+          <label>Email ID</label><input type="email" value={bookForm.em} onChange={(e) => setBookForm({ ...bookForm, em: e.target.value })} />
+          <label>Preferred Shift</label>
+          <select value={bookForm.s} onChange={(e) => setBookForm({ ...bookForm, s: e.target.value })}>
+            {DEFAULT_SHIFTS.map((x) => <option key={x.n}>{x.n}</option>)}
+          </select>
+          <label>Parent Name</label><input value={bookForm.par} onChange={(e) => setBookForm({ ...bookForm, par: e.target.value })} />
+          <label>Date of Birth</label><input type="date" value={bookForm.dob} onChange={(e) => setBookForm({ ...bookForm, dob: e.target.value })} />
+          <label>Address</label><input value={bookForm.a} onChange={(e) => setBookForm({ ...bookForm, a: e.target.value })} />
+          <button
+            className="full g"
+            disabled={bookBusy}
+            onClick={() => {
+              setQrAdmissionDraft(bookForm);
+              setQrAdmissionStep('pay');
+            }}
+          >
+            Proceed to Payment QR
+          </button>
+        </div>
+      )}
         </div>
       </main>
     );
