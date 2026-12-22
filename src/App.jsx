@@ -3556,5 +3556,6 @@ pdfFilename: item.pdfName || undefined,
         <button className={['acc', 'sub', 'wa', 'bk'].includes(view) ? 'on' : ''} onClick={() => setView('acc')}>⚙️<br />Account</button>
       </nav>
     )}
+    </>
 );
 }
