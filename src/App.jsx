@@ -3466,10 +3466,8 @@ pdfFilename: item.pdfName || undefined,
                     <button className="o" onClick={() => updateSuperLib(x.lib_id, { is_locked: !x.is_locked })}>{x.is_locked ? 'Unlock' : 'Lock'}</button>
                   </div>
                 </div>
-              );
-            })}
-        </>
-      )}
+            );
+    })}
     </main>
 
     {/* BOTTOM NAVIGATION BAR */}
@@ -3482,5 +3480,4 @@ pdfFilename: item.pdfName || undefined,
       </nav>
     )}
   </>
-);
-}
+
