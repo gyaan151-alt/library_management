@@ -3395,8 +3395,7 @@ pdfFilename: item.pdfName || undefined,
           }}>Save</button>
         </div>
       )}
-
-      {/* 12. GOOGLE BACKUP & RESTORE VIEW */}
+        {/* 12. GOOGLE BACKUP & RESTORE VIEW */}
       {me && view === 'bk' && (
         <>
           {renderGoogleBackupWidget(false)}
@@ -3404,7 +3403,7 @@ pdfFilename: item.pdfName || undefined,
         </>
       )}
 
-     {/* 13. SUPER ADMIN MASTER PANEL */}
+      {/* 13. SUPER ADMIN MASTER PANEL */}
       {view === 'super' && (
         <>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
@@ -3468,7 +3467,8 @@ pdfFilename: item.pdfName || undefined,
                 </div>
               );
             })}
-
+        </>
+      )}
     </main>
 
     {/* BOTTOM NAVIGATION BAR */}
