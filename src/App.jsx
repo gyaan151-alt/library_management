@@ -1108,15 +1108,20 @@ export default function App() {
           </div>
         ) : qrAdmissionStep === 'pay' ? (
           <div style={{ marginTop: 12 }}>
-            {renderPendingQrCard(qrAdmissionDraft || bookForm)}
+           {typeof renderPendingQrCard === 'function' ? renderPendingQrCard(qrAdmissionDraft || bookForm) : null}
             <div className="acts" style={{ marginTop: 12 }}>
               <button className="o" onClick={() => setQrAdmissionStep('form')}>‹ Back</button>
               <button
                 className="g"
                 disabled={bookBusy}
                 onClick={async () => {
-                  await submitPublicBooking();
-                  setQrAdmissionStep('done');
+  try {
+    await submitPublicBooking();
+    setQrAdmissionStep('done');
+  } catch (err) {
+    console.error(err);
+  }
+}}
                 }}
               >
                 {bookBusy ? 'Submitting...' : 'Confirm & Submit Request'}
