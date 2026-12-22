@@ -1082,10 +1082,16 @@ export default function App() {
         const rows = await res.json();
         const existingList = rows?.[0]?.students_json ? JSON.parse(rows[0].students_json) : [];
         const nid = Date.now();
+        const shiftFeeMap = {
+  'Afternoon 6 hours': 700,
+  'Full-day 12 hours': 1200,
+};
+const shiftObj = (DEFAULT_SHIFTS || []).find((x) => x.n === bookForm.s) || {};
+const resolvedFee = Number(bookForm.fee || shiftObj.fee || shiftObj.price || shiftFeeMap[bookForm.s] || 0);
         const newReq = {
           join: nid, id: nid, sid: 'QR-' + String(nid).slice(-4), st: 'temp', by: 'Self QR Booking', at: nid,
           n: bookForm.n.trim(), p: '91' + p10, em: bookForm.em.trim(), a: bookForm.a.trim(), s: bookForm.s,
-          seat: '', fee: 0, exp: nid + 30 * D, paid: [], par: bookForm.par.trim(), dob: bookForm.dob,
+          seat: '',fee: resolvedFee, exp: nid + 30 * D, paid: [], par: bookForm.par.trim(), dob: bookForm.dob,
         };
         const nextList = [...existingList, newReq];
         await fetch(`${SB_URL}/rest/v1/saas_students`, {
@@ -1108,38 +1114,51 @@ export default function App() {
           </div>
         ) : qrAdmissionStep === 'pay' ? (
           <div style={{ marginTop: 12 }}>
-           <div style={{ padding: 14, border: '1px solid #d1d5db', borderRadius: 12, background: '#fff', textAlign: 'center' }}>
-              <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 6 }}>Scan &amp; Pay Admission Fee</div>
-              <div style={{ fontSize: 13, color: '#4b5563', marginBottom: 10 }}>
-                UPI ID: <b>srlibrary@ybl</b>
-              </div>
-              <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
-                  `upi://pay?pa=srlibrary@ybl&pn=${encodeURIComponent(bookMeta.lib || 'Library')}&cu=INR`
-                )}`}
-                alt="Payment QR"
-                style={{ width: 180, height: 180, borderRadius: 10, margin: '0 auto', display: 'block' }}
-              />
-              <div style={{ fontSize: 12, color: '#6b7280', marginTop: 8 }}>
-                Payment ke baad niche <b>Confirm &amp; Submit Request</b> dabayein.
-              </div>
+           {(() => {
+  const draft = qrAdmissionDraft || bookForm;
+  const shiftFeeMap = {
+    'Afternoon 6 hours': 700,
+    'Full-day 12 hours': 1200,
+  };
+  const shiftObj = (DEFAULT_SHIFTS || []).find((x) => x.n === draft.s) || {};
+  const amount = Number(
+    draft.fee ||
+    shiftObj.fee ||
+    shiftObj.price ||
+    shiftFeeMap[draft.s] ||
+    bookMeta.fee ||
+    0
+  );
+  const upiId = bookMeta.upi || 'srlibrary@ybl';
+  const upiUrl = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(bookMeta.lib || 'S R LIBRARY SELF STUDY CENTER')}${amount > 0 ? `&am=${amount}` : ''}&cu=INR`;
+
+  return (
+    <div style={{ padding: 14, border: '1px solid #d1d5db', borderRadius: 12, background: '#fff', textAlign: 'center' }}>
+      <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 6 }}>Scan &amp; Pay Admission Fee</div>
+      <div style={{ fontSize: 13, color: '#4b5563', marginBottom: 4 }}>
+        Shift: <b>{draft.s || 'Default'}</b>
+      </div>
+      <div style={{ fontSize: 18, fontWeight: 800, color: '#111827', marginBottom: 6 }}>
+        {amount > 0 ? `₹${amount}` : 'Fee set nahi hai'}
+      </div>
+      <div style={{ fontSize: 13, color: '#4b5563', marginBottom: 10 }}>
+        UPI ID: <b>{upiId}</b>
+      </div>
+      <img
+        src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(upiUrl)}`}
+        alt="Payment QR"
+        style={{ width: 180, height: 180, borderRadius: 10, margin: '0 auto', display: 'block' }}
+      />
+      <div style={{ fontSize: 12, color: '#6b7280', marginTop: 8 }}>
+        Payment ke baad niche <b>Confirm &amp; Submit Request</b> dabayein.
+      </div>
+    </div>
+  );
+})()}
             </div>
             <div className="acts" style={{ marginTop: 12 }}>
               <button className="o" onClick={() => setQrAdmissionStep('form')}>‹ Back</button>
-              <button
-              className="g"
-              disabled={bookBusy}
-              onClick={async () => {
-                try {
-                  await submitPublicBooking();
-                  setQrAdmissionStep('done');
-                } catch (err) {
-                  console.error(err);
-                }
-              }}
-            >
-              {bookBusy ? 'Submitting...' : 'Confirm & Submit Request'}
-            </button>
+             <button className="g" disabled={bookBusy} onClick={async () => { try { await submitPublicBooking(); setQrAdmissionStep('done'); } catch (err) { console.error(err); } }}>{bookBusy ? 'Submitting...' : 'Confirm & Submit Request'}</button>
             </div>
           </div>
         ) : (
