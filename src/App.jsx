@@ -3467,7 +3467,7 @@ pdfFilename: item.pdfName || undefined,
                   </div>
                 </div>
             );
-    })}
+    )})
     </main>
 
     {/* BOTTOM NAVIGATION BAR */}
