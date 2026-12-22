@@ -1157,7 +1157,7 @@ export default function App() {
           <label>Address</label><input value={bookForm.a} onChange={(e) => setBookForm({ ...bookForm, a: e.target.value })} />
           <button
             className="full g"
-            disabled={bookBusy}
+            disabled={bookBusy} 
             onClick={() => {
               setQrAdmissionDraft(bookForm);
               setQrAdmissionStep('pay');
