@@ -1154,7 +1154,7 @@ const resolvedFee = Number(bookForm.fee || shiftObj.fee || shiftObj.price || shi
       </div>
     </div>
   );
-})()}
+})}
             </div>
             <div className="acts" style={{ marginTop: 12 }}>
               <button className="o" onClick={() => setQrAdmissionStep('form')}>‹ Back</button>
