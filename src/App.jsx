@@ -1231,7 +1231,6 @@ const resolvedFee = Number(bookForm.fee || shiftObj.fee || shiftObj.price || shi
             <button style={{ background: '#0284c7' }} onClick={() => markSelfAttendance('OUT')}>Mark OUT</button>
           </div>
           {attQrStatus && <p style={{ fontSize: 14, fontWeight: 700, color: '#166534', marginTop: 12 }}>{attQrStatus}</p>}
-        )}
       </div>
     </main>
   );
