@@ -142,7 +142,18 @@ export default function App() {
   const [lib, setLib] = useState(null);
   const [students, setStudents] = useState([]);
   const [cfg, setCfg] = useState(blankCfg());
-
+const [waCfg, setWaCfg] = useState({
+    auto_email_enabled: true,
+    email_days_before: 2,
+    email_days_after: 2,
+    auto_admission_email: true,
+    auto_wa_enabled: false,
+    wa_days_before: 2,
+    wa_days_after: 2,
+    auto_admission_wa_receipt: false,
+    wa_phone_number_id: "",
+    wa_access_token: "",
+  });
   const [view, setView] = useState('auth');
   const [subTab, setSubTab] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
@@ -2808,7 +2819,48 @@ pdfFilename: item.pdfName || undefined,
             });
             setSpEditMode(true);
           };
+const saveAutomationSettings = async () => {
+    const targetLibId = me?.libId || lib?.id || curLib?.id;
+    if (!targetLibId) {
+      alert("Library ID not found.");
+      return;
+    }
 
+    const hasWaKey = Boolean(
+      waCfg.wa_phone_number_id?.trim() && waCfg.wa_access_token?.trim()
+    );
+
+    const payload = {
+      lib_id: targetLibId,
+      auto_email_enabled: Boolean(waCfg.auto_email_enabled),
+      email_days_before: Number(waCfg.email_days_before ?? 2),
+      email_days_after: Number(waCfg.email_days_after ?? 2),
+      auto_admission_email: Boolean(waCfg.auto_admission_email),
+      auto_wa_enabled: Boolean(waCfg.auto_wa_enabled && hasWaKey),
+      wa_days_before: Number(waCfg.wa_days_before ?? 2),
+      wa_days_after: Number(waCfg.wa_days_after ?? 2),
+      auto_admission_wa_receipt: Boolean(waCfg.auto_admission_wa_receipt && hasWaKey),
+      wa_phone_number_id: waCfg.wa_phone_number_id?.trim() || null,
+      wa_access_token: waCfg.wa_access_token?.trim() || null,
+      updated_at: new Date().toISOString(),
+    };
+
+    const res = await fetch(
+      `${SB_URL}/rest/v1/library_automation_settings?on_conflict=lib_id`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: SB_KEY,
+          Authorization: `Bearer ${SB_KEY}`,
+          Prefer: "resolution=merge-duplicates,return=representation",
+        },
+        body: JSON.stringify(payload),
+      }
+    );
+
+    alert(res.ok ? "Automation settings saved!" : "Failed to save settings");
+  };
           const saveEditDetails = () => {
             const p10 = clean10(spEditForm.p);
             if (!spEditForm.n.trim() || p10.length !== 10) {
