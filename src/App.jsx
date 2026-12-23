@@ -3496,7 +3496,7 @@ const saveAutomationSettings = async () => {
       {/* SETTINGS SCREEN */}
       {me && view === 'settings' && (
         <SettingsSection
-          lib={lib || me}
+          lib={lib || me} 
           cfg={cfg}
           putCfg={putCfg}
           onBack={() => setView('acc')}
