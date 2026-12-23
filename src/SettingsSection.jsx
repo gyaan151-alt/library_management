@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 function SettingsSection({ lib, cfg, putCfg, onBack, sbUrl, sbKey }) {
   const url = (sbUrl || 'https://bcdagnpebhgjnzvullly.supabase.co').replace(/\/+$/, '');
@@ -32,6 +32,22 @@ function SettingsSection({ lib, cfg, putCfg, onBack, sbUrl, sbKey }) {
   const [confirmPass, setConfirmPass] = useState('');
   const [passMsg, setPassMsg] = useState('');
   const [passBusy, setPassBusy] = useState(false);
+
+  // Email & WhatsApp Automation (Auto vs Manual)
+  const [autoCfg, setAutoCfg] = useState({
+    auto_email_enabled: true,
+    email_days_before: 2,
+    email_days_after: 2,
+    auto_admission_email: true,
+    auto_wa_enabled: false,
+    wa_days_before: 2,
+    wa_days_after: 2,
+    auto_admission_wa_receipt: false,
+    wa_phone_number_id: '',
+    wa_access_token: '',
+  });
+  const [autoMsg, setAutoMsg] = useState('');
+  const [autoBusy, setAutoBusy] = useState(false);
 
   const saveSetting = (patch) => {
     const next = { ...settings, ...patch };
@@ -175,6 +191,118 @@ function SettingsSection({ lib, cfg, putCfg, onBack, sbUrl, sbKey }) {
       }
     }
     return '';
+  }
+
+  useEffect(() => {
+    const targetLibId = resolveLibraryId();
+    if (!targetLibId || !key) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(
+          `${url}/rest/v1/library_automation_settings?lib_id=eq.${encodeURIComponent(targetLibId)}&select=*`,
+          {
+            headers: {
+              apikey: key,
+              Authorization: `Bearer ${key}`,
+            },
+          }
+        );
+        if (!res.ok) return;
+        const rows = await res.json();
+        const row = Array.isArray(rows) ? rows[0] : null;
+        if (row && !cancelled) {
+          setAutoCfg({
+            auto_email_enabled: row.auto_email_enabled ?? true,
+            email_days_before: row.email_days_before ?? 2,
+            email_days_after: row.email_days_after ?? 2,
+            auto_admission_email: row.auto_admission_email ?? true,
+            auto_wa_enabled: row.auto_wa_enabled ?? false,
+            wa_days_before: row.wa_days_before ?? 2,
+            wa_days_after: row.wa_days_after ?? 2,
+            auto_admission_wa_receipt: row.auto_admission_wa_receipt ?? false,
+            wa_phone_number_id: row.wa_phone_number_id || '',
+            wa_access_token: row.wa_access_token || '',
+          });
+        }
+      } catch {
+        // ignore load error
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [url, key, lib, cfg]);
+
+  async function handleSaveAutomation(e) {
+    e.preventDefault();
+    setAutoMsg('');
+
+    const targetLibId = resolveLibraryId();
+    if (!targetLibId) {
+      setAutoMsg('Library ID नहीं मिली। पेज रीलोड करके दोबारा कोशिश करें।');
+      return;
+    }
+    if (!key) {
+      setAutoMsg('Supabase API key missing.');
+      return;
+    }
+
+    const phoneId = String(autoCfg.wa_phone_number_id || '').trim();
+    const token = String(autoCfg.wa_access_token || '').trim();
+    const hasWaKey = Boolean(phoneId && token);
+
+    const payload = {
+      lib_id: targetLibId,
+      auto_email_enabled: Boolean(autoCfg.auto_email_enabled),
+      email_days_before: Math.max(0, Number(autoCfg.email_days_before ?? 2) || 0),
+      email_days_after: Math.max(0, Number(autoCfg.email_days_after ?? 2) || 0),
+      auto_admission_email: Boolean(autoCfg.auto_admission_email),
+      auto_wa_enabled: Boolean(autoCfg.auto_wa_enabled && hasWaKey),
+      wa_days_before: Math.max(0, Number(autoCfg.wa_days_before ?? 2) || 0),
+      wa_days_after: Math.max(0, Number(autoCfg.wa_days_after ?? 2) || 0),
+      auto_admission_wa_receipt: Boolean(autoCfg.auto_admission_wa_receipt && hasWaKey),
+      wa_phone_number_id: phoneId || null,
+      wa_access_token: token || null,
+      updated_at: new Date().toISOString(),
+    };
+
+    setAutoBusy(true);
+    try {
+      const res = await fetch(`${url}/rest/v1/library_automation_settings?on_conflict=lib_id`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          Prefer: 'resolution=merge-duplicates,return=representation',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        const errText = await res.text();
+        setAutoMsg(errText || `HTTP ${res.status}`);
+        return;
+      }
+
+      setAutoCfg((prev) => ({
+        ...prev,
+        auto_wa_enabled: payload.auto_wa_enabled,
+        auto_admission_wa_receipt: payload.auto_admission_wa_receipt,
+      }));
+      setAutoMsg(
+        hasWaKey
+          ? 'Automation settings saved (API Auto enabled where checked).'
+          : 'Automation settings saved (WhatsApp Manual mode active; add API keys to enable Auto WA).'
+      );
+    } catch (err) {
+      setAutoMsg(err?.message || 'Unexpected error');
+    } finally {
+      setAutoBusy(false);
+    }
   }
 
   async function handleChangePassword(e) {
@@ -326,6 +454,128 @@ function SettingsSection({ lib, cfg, putCfg, onBack, sbUrl, sbKey }) {
           </div>
         ))}
       </div>
+
+      {/* Email & WhatsApp Automation (Auto vs Manual) */}
+      <form
+        onSubmit={handleSaveAutomation}
+        style={{
+          marginTop: 20,
+          padding: 16,
+          borderRadius: 14,
+          border: '1px solid #e2e8f0',
+          background: '#FFFFFF',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+        }}
+      >
+        <div style={{ fontWeight: 700, fontSize: 16, color: '#111827' }}>
+          Email & WhatsApp Automation (Auto vs Manual)
+        </div>
+        <div style={{ fontSize: 12, color: '#64748b' }}>
+          Default Manual buttons keep working. Add Meta WhatsApp Cloud API keys only for libraries that want Auto WA.
+        </div>
+
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
+          <input
+            type="checkbox"
+            checked={autoCfg.auto_email_enabled}
+            onChange={(e) => setAutoCfg({ ...autoCfg, auto_email_enabled: e.target.checked })}
+          />
+          Auto Email Renewal Reminder (unchecked = Manual)
+        </label>
+
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input
+            type="number"
+            min={0}
+            value={autoCfg.email_days_before}
+            onChange={(e) => setAutoCfg({ ...autoCfg, email_days_before: e.target.value })}
+            placeholder="Email days before"
+            style={{ flex: 1, padding: 8, borderRadius: 8, border: '1px solid #cbd5e1' }}
+          />
+          <input
+            type="number"
+            min={0}
+            value={autoCfg.email_days_after}
+            onChange={(e) => setAutoCfg({ ...autoCfg, email_days_after: e.target.value })}
+            placeholder="Email days after"
+            style={{ flex: 1, padding: 8, borderRadius: 8, border: '1px solid #cbd5e1' }}
+          />
+        </div>
+
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
+          <input
+            type="checkbox"
+            checked={autoCfg.auto_admission_email}
+            onChange={(e) => setAutoCfg({ ...autoCfg, auto_admission_email: e.target.checked })}
+          />
+          Auto Admission Confirmation Email
+        </label>
+
+        <hr style={{ width: '100%', border: 'none', borderTop: '1px solid #e2e8f0', margin: '4px 0' }} />
+
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
+          <input
+            type="checkbox"
+            checked={autoCfg.auto_wa_enabled}
+            onChange={(e) => setAutoCfg({ ...autoCfg, auto_wa_enabled: e.target.checked })}
+          />
+          Auto WhatsApp Renewal Reminder (requires API key)
+        </label>
+
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input
+            type="number"
+            min={0}
+            value={autoCfg.wa_days_before}
+            onChange={(e) => setAutoCfg({ ...autoCfg, wa_days_before: e.target.value })}
+            placeholder="WA days before"
+            style={{ flex: 1, padding: 8, borderRadius: 8, border: '1px solid #cbd5e1' }}
+          />
+          <input
+            type="number"
+            min={0}
+            value={autoCfg.wa_days_after}
+            onChange={(e) => setAutoCfg({ ...autoCfg, wa_days_after: e.target.value })}
+            placeholder="WA days after"
+            style={{ flex: 1, padding: 8, borderRadius: 8, border: '1px solid #cbd5e1' }}
+          />
+        </div>
+
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14 }}>
+          <input
+            type="checkbox"
+            checked={autoCfg.auto_admission_wa_receipt}
+            onChange={(e) => setAutoCfg({ ...autoCfg, auto_admission_wa_receipt: e.target.checked })}
+          />
+          Auto Send Fee Receipt on WhatsApp after Admission Confirm
+        </label>
+
+        <input
+          type="text"
+          value={autoCfg.wa_phone_number_id}
+          onChange={(e) => setAutoCfg({ ...autoCfg, wa_phone_number_id: e.target.value })}
+          placeholder="Meta WhatsApp Phone Number ID (optional)"
+          style={{ padding: 9, borderRadius: 8, border: '1px solid #cbd5e1' }}
+        />
+        <input
+          type="password"
+          value={autoCfg.wa_access_token}
+          onChange={(e) => setAutoCfg({ ...autoCfg, wa_access_token: e.target.value })}
+          placeholder="Meta WhatsApp Access Token (optional)"
+          style={{ padding: 9, borderRadius: 8, border: '1px solid #cbd5e1' }}
+        />
+
+        <button
+          type="submit"
+          disabled={autoBusy}
+          style={{ padding: '10px 14px', borderRadius: 8, border: 'none', background: '#0f172a', color: '#fff', fontWeight: 600, cursor: 'pointer' }}
+        >
+          {autoBusy ? 'Saving...' : 'Save Automation Settings'}
+        </button>
+        {autoMsg && <div style={{ fontSize: 13, color: '#334155' }}>{autoMsg}</div>}
+      </form>
 
       <div
         style={{
