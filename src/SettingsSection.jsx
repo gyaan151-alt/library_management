@@ -152,14 +152,17 @@ function SettingsSection({ lib, cfg, putCfg, onBack, sbUrl, sbKey }) {
     },
   ];
 
-  function resolveLibraryId() {
+ function resolveLibraryId() {
     const direct =
       lib?.lib_id ||
+      lib?.libId ||
       lib?.id ||
       lib?.library_id ||
       lib?.code ||
       cfg?.lib_id ||
+      cfg?.libId ||
       cfg?.id ||
+      cfg?.settings?.lib_id ||
       '';
     if (String(direct).trim()) return String(direct).trim();
 
@@ -170,14 +173,16 @@ function SettingsSection({ lib, cfg, putCfg, onBack, sbUrl, sbKey }) {
           const raw = store.getItem(k) || '';
           const trimmed = raw.trim();
           if (!trimmed) continue;
-          if (/^Lmxo[A-Za-z0-9_-]+$/.test(trimmed)) return trimmed;
+          if (/^(Lmxo|lib_)[A-Za-z0-9_-]+$/i.test(trimmed)) return trimmed;
           try {
             const parsed = JSON.parse(trimmed);
             const candidate =
               parsed?.lib_id ||
+              parsed?.libId ||
               parsed?.library_id ||
               parsed?.id ||
               parsed?.lib?.lib_id ||
+              parsed?.lib?.libId ||
               parsed?.lib?.id ||
               parsed?.library?.lib_id ||
               parsed?.library?.id;
@@ -192,7 +197,6 @@ function SettingsSection({ lib, cfg, putCfg, onBack, sbUrl, sbKey }) {
     }
     return '';
   }
-
   useEffect(() => {
     const targetLibId = resolveLibraryId();
     if (!targetLibId || !key) return;
