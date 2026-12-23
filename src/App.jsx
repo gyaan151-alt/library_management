@@ -740,7 +740,7 @@ export default function App() {
     }
   };
 
-  useEffect(() => {
+ /* useEffect(() => {
     if (!me || role !== 'admin' || cfg.emailAuto?.autoRenewalRem === false) return;
     const todayStr = new Date().toISOString().slice(0, 10);
     const eligible = students.filter((s) => {
@@ -754,7 +754,7 @@ export default function App() {
         sendRenewalReminderEmail(s, true);
       }
     });
-  }, [me, role, students, cfg.emailAuto?.autoRenewalRem]);
+  }, [me, role, students, cfg.emailAuto?.autoRenewalRem]);*/
 
   const nextStudentId = (curLib) => {
     const target = curLib || lib;
