@@ -3488,7 +3488,7 @@ const saveAutomationSettings = async () => {
 
                     <button
                       style={{
-                        background: s.payMode === 'UPI' ? '#16a34a' : '#1d4ed8',
+                        background: s.payMode === 'UPI' ? '#16a34a' : '#1d4ed8', 
                         color: '#fff',
                         borderRadius: 12,
                         padding: '12px 10px',
