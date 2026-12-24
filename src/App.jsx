@@ -3265,7 +3265,7 @@ const saveAutomationSettings = async () => {
                 <div className="acts" style={{ marginTop: 14 }}>
                   <button
                     className="ob obp"
-                    onClick={() => {
+                /*    onClick={() => {
                       const amt = (dueSum || s.fee) + penSum;
                       const updated = {
                         ...s,
@@ -3279,7 +3279,36 @@ const saveAutomationSettings = async () => {
                       setPayId(s.id);
                       setIcMode(false);
                       setView('pay');
-                    }}
+                    }}*/
+                    onClick={() =>
+            openCollectFeesWithConfirm(s, (stu, feePayload) => {
+              const days =
+                feePayload?.duration === '3 Months'
+                  ? 90
+                  : feePayload?.duration === '6 Months'
+                  ? 180
+                  : 30;
+              const mode = feePayload?.paymentMode || 'Cash';
+              const disc = Number(feePayload?.discount || 0);
+              const rawAmt = Number(feePayload?.amount);
+              const amt = Number.isFinite(rawAmt) && rawAmt > 0
+                ? Math.max(0, rawAmt - disc)
+                : (dueSum || s.fee) + penSum;
+
+              const updated = {
+                ...s,
+                st: 'ok',
+                exp: Math.max(s.exp, Date.now()) + days * 86400000,
+                paid: [...(s.paid || []), { d: Date.now(), amt, mode, discount: disc }],
+                pens: [],
+              };
+              putStudents(students.map((x) => (x.id === s.id ? updated : x)));
+              sendConfirmReceiptEmail(updated, true);
+              setPayId(s.id);
+              setIcMode(false);
+              setView('pay');
+            })
+          }
                   >
                    💳 Collect Fee
                 </button>
