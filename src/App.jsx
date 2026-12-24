@@ -1079,286 +1079,128 @@ const [waCfg, setWaCfg] = useState({
       setStatusMsg('Could not reach Cloud Database. Check internet.');
     }
   };
-
-
   // PUBLIC SELF-ADMISSION & BOOKING QR PAGE (?book=...)
-if (bookParam) {
-  let bookMeta = { lid: '', lib: 'Library' };
-  try {
-    bookMeta = JSON.parse(decodeURIComponent(escape(atob(bookParam))));
-  } catch {}
-
-  const readFileAsDataUrl = (file) =>
-    new Promise((resolve) => {
-      if (!file) return resolve('');
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ''));
-      reader.onerror = () => resolve('');
-      reader.readAsDataURL(file);
-    });
-
-  const shiftFeeMap = {
-    'Afternoon 6 hours': 700,
-    'Full-day 12 hours': 1200,
-  };
-  const shiftObj = (DEFAULT_SHIFTS || []).find((x) => x.n === bookForm.s) || {};
-  const resolvedFee = Number(
-    bookForm.fee || shiftObj.fee || shiftObj.price || shiftFeeMap[bookForm.s] || 0
-  );
-
-  const submitPublicBooking = async () => {
-    const p10 = clean10(bookForm.p);
-    if (!bookForm.n.trim() || p10.length !== 10) {
-      alert('Please enter valid Name and 10-digit mobile number.');
-      return;
-    }
-    setBookBusy(true);
-    try {
-      const res = await fetch(
-        `${SB_URL}/rest/v1/saas_students?lib_id=eq.${encodeURIComponent(bookMeta.lid)}&select=*`,
-        { headers: sbHeaders() }
-      );
-      const rows = await res.json();
-      const existingList = rows?.[0]?.students_json ? JSON.parse(rows[0].students_json) : [];
-      const nid = Date.now();
-
-      const newReq = {
-        join: bookForm.join || new Date().toISOString().slice(0, 10),
-        id: nid,
-        sid: 'QR-' + String(nid).slice(-4),
-        st: 'temp',
-        by: 'Self QR Booking',
-        at: nid,
-        n: bookForm.n.trim(),
-        p: '91' + p10,
-        em: (bookForm.em || '').trim(),
-        a: (bookForm.a || '').trim(),
-        s: bookForm.s || 'Full-day 12 hours',
-        seat: bookForm.seat || '',
-        fee: resolvedFee,
-        exp: nid + 30 * 86400000,
-        paid: [],
-        photo: bookForm.photo || '',
-        par: (bookForm.par || '').trim(),
-        parMob: (bookForm.parMob || '').trim(),
-        dob: bookForm.dob || '',
-        idType: bookForm.idType || 'Aadhaar',
-        idFront: bookForm.idFront || '',
-        idBack: bookForm.idBack || '',
-      };
-
-      const nextList = [...existingList, newReq];
-      await fetch(`${SB_URL}/rest/v1/saas_students`, {
-        method: 'POST',
-        headers: sbHeaders(),
-        body: JSON.stringify({
-          lib_id: bookMeta.lid,
-          lib_name: bookMeta.lib || 'Library',
-          students_json: JSON.stringify(nextList),
-          students_count: nextList.length,
-        }),
-      });
-
-      setBookDone(true);
-      if (typeof setQrAdmissionStep === 'function') setQrAdmissionStep('done');
-    } catch {
-      alert('Network error. Please try again.');
-    } finally {
-      setBookBusy(false);
-    }
-  };
-
-  const payAmount = resolvedFee || amount || 0;
-  const payUpiId = upiId || '';
-  const payQrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
-    `upi://pay?pa=${payUpiId}&pn=${encodeURIComponent(bookMeta.lib || 'Library')}&am=${payAmount}&cu=INR`
-  )}`;
+  if (bookParam) {
+    let bookMeta = { lid: '', lib: 'Library' };
+    try { bookMeta = JSON.parse(decodeURIComponent(escape(atob(bookParam)))); } catch {}
+    const submitPublicBooking = async () => {
+      const p10 = clean10(bookForm.p);
+      if (!bookForm.n.trim() || p10.length !== 10) { alert('Please enter valid Name and 10-digit mobile number.'); return; }
+      setBookBusy(true);
+      try {
+        const res = await fetch(`${SB_URL}/rest/v1/saas_students?lib_id=eq.${encodeURIComponent(bookMeta.lid)}&select=*`, { headers: sbHeaders() });
+        const rows = await res.json();
+        const existingList = rows?.[0]?.students_json ? JSON.parse(rows[0].students_json) : [];
+        const nid = Date.now();
+        const shiftFeeMap = {
+  'Afternoon 6 hours': 700,
+  'Full-day 12 hours': 1200,
+};
+const shiftObj = (DEFAULT_SHIFTS || []).find((x) => x.n === bookForm.s) || {};
+const resolvedFee = Number(bookForm.fee || shiftObj.fee || shiftObj.price || shiftFeeMap[bookForm.s] || 0);
+        const newReq = {
+          join: nid, id: nid, sid: 'QR-' + String(nid).slice(-4), st: 'temp', by: 'Self QR Booking', at: nid,
+          n: bookForm.n.trim(), p: '91' + p10, em: bookForm.em.trim(), a: bookForm.a.trim(), s: bookForm.s,
+          seat: '',fee: resolvedFee, exp: nid + 30 * D, paid: [], par: bookForm.par.trim(), dob: bookForm.dob,
+        };
+        const nextList = [...existingList, newReq];
+        await fetch(`${SB_URL}/rest/v1/saas_students`, {
+          method: 'POST', headers: sbHeaders(),
+          body: JSON.stringify({ lib_id: bookMeta.lid, lib_name: bookMeta.lib || 'Library', students_json: JSON.stringify(nextList), students_count: nextList.length, updated_at: Date.now() }),
+        });
+        setBookDone(true);
+      } catch { alert('Network error. Please try again.'); }
+      finally { setBookBusy(false); }
+    };
 
   return (
     <main style={{ maxWidth: 520, margin: '0 auto', padding: 14 }}>
       <div className="card">
-        <b style={{ fontSize: 20 }}>{bookMeta.lib || 'Library'} - Online Admission &amp; Seat Booking</b>
-
+        <b style={{ fontSize: 20 }}>📚 {bookMeta.lib || 'Library'} — Online Admission &amp; Seat Booking</b>
         {qrAdmissionStep === 'done' || bookDone ? (
           <div style={{ marginTop: 14, padding: 18, background: '#ecfdf5', borderRadius: 14, color: '#065f46', textAlign: 'center' }}>
             <b style={{ fontSize: 19 }}>Admission Request Submitted!</b>
-            <span style={{ display: 'block', marginTop: 6 }}>
-              Aapki booking library admin ko bhej di gayi hai.
-            </span>
+            <span style={{ display: 'block', marginTop: 6 }}>Aapki booking library admin ko bhej di gayi hai.</span>
           </div>
         ) : qrAdmissionStep === 'pay' ? (
-          <div style={{ marginTop: 14 }}>
-            <div style={{ fontSize: 18, fontWeight: 800, color: '#111827', marginBottom: 6 }}>
-              {payAmount > 0 ? `₹${payAmount}` : 'Fee set nahi hai'}
-            </div>
-            <div style={{ fontSize: 13, color: '#4b5563', marginBottom: 10 }}>
-              UPI ID: <b>{payUpiId}</b>
-            </div>
-            <img
-              src={payQrUrl}
-              alt="Payment QR"
-              style={{ width: 180, height: 180, borderRadius: 10, margin: '0 auto', display: 'block' }}
-            />
-            <div style={{ fontSize: 12, color: '#6b7280', marginTop: 8 }}>
-              Payment ke baad niche <b>Confirm &amp; Submit Request</b> dabayein.
-            </div>
+          <div style={{ marginTop: 12 }}>
+            {(() => {
+              const draft = qrAdmissionDraft || bookForm;
+              const shiftFeeMap = {
+                'Afternoon 6 hours': 700,
+                'Full-day 12 hours': 1200,
+              };
+              const shiftObj = (DEFAULT_SHIFTS || []).find((x) => x.n === draft.s) || {};
+              const amount = Number(
+                draft.fee ||
+                shiftObj.fee ||
+                shiftObj.price ||
+                shiftFeeMap[draft.s] ||
+                bookMeta.fee ||
+                0
+              );
+              const upiId = bookMeta.upi || 'srlibrary@ybl';
+              const upiUrl = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(bookMeta.lib || 'S R LIBRARY SELF STUDY CENTER')}${amount > 0 ? `&am=${amount}` : ''}&cu=INR`;
+
+              return (
+                <div style={{ padding: 14, border: '1px solid #d1d5db', borderRadius: 12, background: '#fff', textAlign: 'center' }}>
+                  <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 6 }}>Scan &amp; Pay Admission Fee</div>
+                  <div style={{ fontSize: 13, color: '#4b5563', marginBottom: 4 }}>
+                    Shift: <b>{draft.s || 'Default'}</b>
+                  </div>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: '#111827', marginBottom: 6 }}>
+                    {amount > 0 ? `₹${amount}` : 'Fee set nahi hai'}
+                  </div>
+                  <div style={{ fontSize: 13, color: '#4b5563', marginBottom: 10 }}>
+                    UPI ID: <b>{upiId}</b>
+                  </div>
+                  <img
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(upiUrl)}`}
+                    alt="Payment QR"
+                    style={{ width: 180, height: 180, borderRadius: 10, margin: '0 auto', display: 'block' }}
+                  />
+                  <div style={{ fontSize: 12, color: '#6b7280', marginTop: 8 }}>
+                    Payment ke baad niche <b>Confirm &amp; Submit Request</b> dabayein.
+                  </div>
+                </div>
+              );
+            })()}
             <div className="acts" style={{ marginTop: 12 }}>
-              <button
-                className="g"
-                disabled={bookBusy}
-                onClick={() => setQrAdmissionStep('form')}
-              >
-                Back
-              </button>
-              <button
-                className="full"
-                disabled={bookBusy}
-                onClick={async () => {
-                  try {
-                    await submitPublicBooking();
-                    setQrAdmissionStep('done');
-                  } catch (err) {
-                    console.error(err);
-                  }
-                }}
-              >
-                {bookBusy ? 'Submitting...' : 'Confirm & Submit Request'}
-              </button>
+              <button className="o" onClick={() => setQrAdmissionStep('form')}>‹ Back</button>
+             <button
+  className="g"
+  disabled={bookBusy}
+  onClick={async () => {
+    try {
+      await submitPublicBooking();
+      setQrAdmissionStep('done');
+    } catch (err) {
+      console.error(err);
+    }
+  }}
+>
+  {bookBusy ? 'Submitting...' : 'Confirm & Submit Request'}
+</button>
             </div>
           </div>
         ) : (
           <div style={{ marginTop: 10 }}>
-            <label>Name *</label>
-            <input
-              value={bookForm.n}
-              onChange={(e) => setBookForm((f) => ({ ...f, n: e.target.value }))}
-            />
-
-            <label>WhatsApp No (10 digits; automatically saved with 91) *</label>
-            <input
-              type="tel"
-              maxLength={10}
-              placeholder="9876543210"
-              value={bookForm.p}
-              onChange={(e) => setBookForm((f) => ({ ...f, p: e.target.value }))}
-            />
-
-            <label>Email ID</label>
-            <input
-              type="email"
-              placeholder="student@example.com"
-              value={bookForm.em}
-              onChange={(e) => setBookForm((f) => ({ ...f, em: e.target.value }))}
-            />
-
-            <label>Address</label>
-            <input
-              value={bookForm.a}
-              onChange={(e) => setBookForm((f) => ({ ...f, a: e.target.value }))}
-            />
-
-            <label>Shift</label>
-            <select
-              value={bookForm.s}
-              onChange={(e) => setBookForm((f) => ({ ...f, s: e.target.value }))}
-            >
-              {(DEFAULT_SHIFTS || []).map((x) => (
-                <option key={x.n} value={x.n}>
-                  {x.n}
-                </option>
-              ))}
+            <label>Student Name *</label><input value={bookForm.n} onChange={(e) => setBookForm({ ...bookForm, n: e.target.value })} />
+            <label>WhatsApp Number (10 digits) *</label><input type="tel" maxLength={10} value={bookForm.p} onChange={(e) => setBookForm({ ...bookForm, p: e.target.value })} />
+            <label>Email ID</label><input type="email" value={bookForm.em} onChange={(e) => setBookForm({ ...bookForm, em: e.target.value })} />
+            <label>Preferred Shift</label>
+            <select value={bookForm.s} onChange={(e) => setBookForm({ ...bookForm, s: e.target.value })}>
+              {DEFAULT_SHIFTS.map((x) => <option key={x.n}>{x.n}</option>)}
             </select>
-
-            <label>Seat (preferred)</label>
-            <input
-              placeholder="e.g. Seat 3"
-              value={bookForm.seat || ''}
-              onChange={(e) => setBookForm((f) => ({ ...f, seat: e.target.value }))}
-            />
-
-            <label>Monthly Fee (₹)</label>
-            <input
-              type="number"
-              value={bookForm.fee ?? resolvedFee}
-              onChange={(e) => setBookForm((f) => ({ ...f, fee: e.target.value }))}
-            />
-
-            <label>Joining Date</label>
-            <input
-              type="date"
-              value={bookForm.join || new Date().toISOString().slice(0, 10)}
-              onChange={(e) => setBookForm((f) => ({ ...f, join: e.target.value }))}
-            />
-
-            <label>Student Photo (camera or gallery)</label>
-            <input
-              type="file"
-              accept="image/*"
-              onChange={async (e) => {
-                const photo = await readFileAsDataUrl(e.target.files?.[0]);
-                setBookForm((f) => ({ ...f, photo }));
-              }}
-            />
-
-            <label>Parent/Guardian Name</label>
-            <input
-              value={bookForm.par || ''}
-              onChange={(e) => setBookForm((f) => ({ ...f, par: e.target.value }))}
-            />
-
-            <label>Parent Mobile</label>
-            <input
-              type="tel"
-              maxLength={10}
-              value={bookForm.parMob || ''}
-              onChange={(e) => setBookForm((f) => ({ ...f, parMob: e.target.value }))}
-            />
-
-            <label>Date of Birth</label>
-            <input
-              type="date"
-              value={bookForm.dob || ''}
-              onChange={(e) => setBookForm((f) => ({ ...f, dob: e.target.value }))}
-            />
-
-            <label>ID Type</label>
-            <select
-              value={bookForm.idType || 'Aadhaar'}
-              onChange={(e) => setBookForm((f) => ({ ...f, idType: e.target.value }))}
-            >
-              <option value="Aadhaar">Aadhaar</option>
-              <option value="Driving Licence">Driving Licence</option>
-              <option value="Voter ID">Voter ID</option>
-              <option value="Passport">Passport</option>
-            </select>
-
-            <label>ID Photo - Front</label>
-            <input
-              type="file"
-              accept="image/*"
-              onChange={async (e) => {
-                const idFront = await readFileAsDataUrl(e.target.files?.[0]);
-                setBookForm((f) => ({ ...f, idFront }));
-              }}
-            />
-
-            <label>ID Photo - Back</label>
-            <input
-              type="file"
-              accept="image/*"
-              onChange={async (e) => {
-                const idBack = await readFileAsDataUrl(e.target.files?.[0]);
-                setBookForm((f) => ({ ...f, idBack }));
-              }}
-            />
-
+            <label>Parent Name</label><input value={bookForm.par} onChange={(e) => setBookForm({ ...bookForm, par: e.target.value })} />
+            <label>Date of Birth</label><input type="date" value={bookForm.dob} onChange={(e) => setBookForm({ ...bookForm, dob: e.target.value })} />
+            <label>Address</label><input value={bookForm.a} onChange={(e) => setBookForm({ ...bookForm, a: e.target.value })} />
             <button
               className="full g"
-              style={{ marginTop: 12 }}
               disabled={bookBusy}
               onClick={() => {
-                if (typeof setQrAdmissionDraft === 'function') setQrAdmissionDraft(bookForm);
-                if (typeof setQrAdmissionStep === 'function') setQrAdmissionStep('pay');
+                setQrAdmissionDraft(bookForm);
+                setQrAdmissionStep('pay');
               }}
             >
               Proceed to Payment QR
@@ -1368,7 +1210,8 @@ if (bookParam) {
       </div>
     </main>
   );
-}
+  }
+ 
   // PUBLIC ATTENDANCE QR SCANNER PAGE (?attqr=...)
   if (attQrParam) {
     let attMeta = { lid: '', lib: 'Library' };
