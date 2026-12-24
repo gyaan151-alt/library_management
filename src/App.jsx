@@ -3265,21 +3265,7 @@ const saveAutomationSettings = async () => {
                 <div className="acts" style={{ marginTop: 14 }}>
                   <button
                     className="ob obp"
-                /*    onClick={() => {
-                      const amt = (dueSum || s.fee) + penSum;
-                      const updated = {
-                        ...s,
-                        st: 'ok',
-                        exp: Math.max(s.exp, Date.now()) + 30 * D,
-                        paid: [...(s.paid || []), { d: Date.now(), amt, mode: 'Cash' }],
-                        pens: [],
-                      };
-                      putStudents(students.map((x) => (x.id === s.id ? updated : x)));
-                      sendConfirmReceiptEmail(updated, true);
-                      setPayId(s.id);
-                      setIcMode(false);
-                      setView('pay');
-                    }}*/
+               
                     onClick={() =>
             openCollectFeesWithConfirm(s, (stu, feePayload) => {
               const days =
