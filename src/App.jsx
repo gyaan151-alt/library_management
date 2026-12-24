@@ -1104,11 +1104,25 @@ const resolvedFee = Number(bookForm.fee || shiftObj.fee || shiftObj.price || shi
           seat: '',fee: resolvedFee, exp: nid + 30 * D, paid: [], par: bookForm.par.trim(), dob: bookForm.dob,
         };
         const nextList = [...existingList, newReq];
-        await fetch(`${SB_URL}/rest/v1/saas_students`, {
-          method: 'POST', headers: sbHeaders(),
-          body: JSON.stringify({ lib_id: bookMeta.lid, lib_name: bookMeta.lib || 'Library', students_json: JSON.stringify(nextList), students_count: nextList.length, updated_at: Date.now() }),
-        });
+       const saveRes = await fetch(`${SB_URL}/rest/v1/saas_students`, {
+        method: 'POST',
+        headers: sbHeaders(),
+        body: JSON.stringify({
+          lib_id: bookMeta.lid,
+          lib_name: bookMeta.lib || 'Library',
+          students_json: JSON.stringify(nextList),
+          students_count: nextList.length,
+        }),
+      });
+      if (!saveRes.ok) {
+        const errTxt = await saveRes.text();
+        alert(`Submit failed (${saveRes.status}): ${errTxt || 'Try again'}`);
+        return;
+      }
         setBookDone(true);
+      setBookStatusMsg('आपका admission form submit हो रहा है... कृपया प्रतीक्षा करें।');
+      if (typeof setQrAdmissionStep === 'function') setQrAdmissionStep('done');
+      if (typeof setQrAdmissionStep === 'function') setQrAdmissionStep('done');
       } catch { alert('Network error. Please try again.'); }
       finally { setBookBusy(false); }
     };
@@ -1119,7 +1133,7 @@ const resolvedFee = Number(bookForm.fee || shiftObj.fee || shiftObj.price || shi
         <b style={{ fontSize: 20 }}>📚 {bookMeta.lib || 'Library'} — Online Admission &amp; Seat Booking</b>
         {qrAdmissionStep === 'done' || bookDone ? (
           <div style={{ marginTop: 14, padding: 18, background: '#ecfdf5', borderRadius: 14, color: '#065f46', textAlign: 'center' }}>
-            <b style={{ fontSize: 19 }}>Admission Request Submitted!</b>
+           <b style={{ fontSize: 19 }}>{bookStatusMsg || 'Admission Request Submitted!'}</b>
             <span style={{ display: 'block', marginTop: 6 }}>Aapki booking library admin ko bhej di gayi hai.</span>
           </div>
         ) : qrAdmissionStep === 'pay' ? (
