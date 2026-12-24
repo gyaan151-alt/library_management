@@ -663,6 +663,6 @@ function SettingsSection({ lib, cfg, putCfg, onBack, sbUrl, sbKey }) {
               </>
             )}
 
-            {editing === 'defaultPage' && (
+           {editing === 'defaultPage' && (
               <>
                 <h3 style={{ margin: '0 0 1
