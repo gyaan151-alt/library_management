@@ -210,6 +210,7 @@ const [waCfg, setWaCfg] = useState({
   const [bookForm, setBookForm] = useState({ n: '', p: '', em: '', a: '', s: 'Full-day 12 hours', par: '', dob: '' });
   const [bookDone, setBookDone] = useState(false);
   const [bookBusy, setBookBusy] = useState(false);
+  const [bookStatusMsg, setBookStatusMsg] = useState('');
   const [attQrMob, setAttQrMob] = useState('');
   const [attQrStatus, setAttQrStatus] = useState('');
 
