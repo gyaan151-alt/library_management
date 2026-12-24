@@ -14,7 +14,7 @@ const SUPER_ADMIN_MOB = import.meta.env.VITE_SUPER_ADMIN_MOBILE || '9244140220';
 const SAAS_PLANS = [
   { id: 'm499', name: 'Monthly Plan', seats: 'Up to 50 seats', days: 30, price: 499, badge: 'Starter' },
   { id: 'y3900', name: '1 Year Plan (Up to 50 Seats)', seats: 'Max 50 seats', days: 365, price: 3900, badge: 'Popular' },
-  { id: 'y5900', name: '1 Year Unlimited Plan (100+ Seats)', seats: 'More than 100 seats', days: 365, price: 5900, badge: 'Best Value' },
+  { id: 'y5900', name: '1 Year Unlimited Plan (100+ Seats)', seats: 'More than 100 seats', days: 365, price: 5900, badge: 'Best Value' }, 
 ];
 
 const DEFAULT_SHIFTS = [
