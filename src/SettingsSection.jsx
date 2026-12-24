@@ -642,7 +642,7 @@ function SettingsSection({ lib, cfg, putCfg, onBack, sbUrl, sbKey }) {
             onClick={(e) => e.stopPropagation()}
             style={{ background: '#fff', borderRadius: 18, padding: 20, width: '100%', maxWidth: 360, boxShadow: '0 10px 30px rgba(0,0,0,0.2)' }}
           >
-            {(editing === 'regFee' || editing === 'lockerFee' || editing === 'lateFeePerDay' || editing === 'trialDays') && (
+            {editing === 'regFee' || editing === 'lockerFee' || editing === 'lateFeePerDay' || editing === 'trialDays' ? (
               <>
                 <h3 style={{ margin: '0 0 12px', fontSize: 17 }}>
                   {editing === 'regFee' && 'Registration Fee (₹)'}
@@ -661,8 +661,86 @@ function SettingsSection({ lib, cfg, putCfg, onBack, sbUrl, sbKey }) {
                   <button onClick={() => saveSetting({ [editing]: Number(tempVal) || 0 })} style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: '#1E3A8A', color: '#fff', fontWeight: 600 }}>Save</button>
                 </div>
               </>
+            ) : null}
+
+            {editing === 'defaultPage' && (
+              <>
+                <h3 style={{ margin: '0 0 12px', fontSize: 17 }}>Default Start Page</h3>
+                {['Dashboard', 'Students', 'Seat Map', 'Account'].map((pg) => (
+                  <div
+                    key={pg}
+                    onClick={() => saveSetting({ defaultPage: pg })}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      marginBottom: 6,
+                      cursor: 'pointer',
+                      background: settings.defaultPage === pg ? '#EFF6FF' : '#f8fafc',
+                      color: settings.defaultPage === pg ? '#1E3A8A' : '#1e293b',
+                      fontWeight: settings.defaultPage === pg ? 700 : 500,
+                    }}
+                  >
+                    {pg}
+                  </div>
+                ))}
+              </>
             )}
 
-           {editing === 'defaultPage' && (
+            {editing === 'waPref' && (
               <>
-                <h3 style={{ margin: '0 0 1
+                <h3 style={{ margin: '0 0 12px', fontSize: 17 }}>WhatsApp App Preference</h3>
+                {[
+                  { id: 'ask', label: 'Ask each time I share' },
+                  { id: 'whatsapp', label: 'Always use WhatsApp' },
+                  { id: 'business', label: 'Always use WhatsApp Business' },
+                ].map((opt) => (
+                  <div
+                    key={opt.id}
+                    onClick={() => saveSetting({ waPref: opt.id })}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      marginBottom: 6,
+                      cursor: 'pointer',
+                      background: settings.waPref === opt.id ? '#ECFDF5' : '#f8fafc',
+                      color: settings.waPref === opt.id ? '#059669' : '#1e293b',
+                      fontWeight: settings.waPref === opt.id ? 700 : 500,
+                    }}
+                  >
+                    {opt.label}
+                  </div>
+                ))}
+              </>
+            )}
+
+            {editing === 'msgTemplates' && (
+              <>
+                <h3 style={{ margin: '0 0 10px', fontSize: 17 }}>Message Templates</h3>
+                <label style={{ fontSize: 12, fontWeight: 600, color: '#475569' }}>Fee Reminder Template</label>
+                <textarea
+                  rows={3}
+                  value={tplRem}
+                  onChange={(e) => setTplRem(e.target.value)}
+                  style={{ width: '100%', padding: 8, borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13, boxSizing: 'border-box', margin: '4px 0 10px' }}
+                />
+                <label style={{ fontSize: 12, fontWeight: 600, color: '#475569' }}>Receipt Template</label>
+                <textarea
+                  rows={3}
+                  value={tplRec}
+                  onChange={(e) => setTplRec(e.target.value)}
+                  style={{ width: '100%', padding: 8, borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 13, boxSizing: 'border-box', margin: '4px 0 14px' }}
+                />
+                <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+                  <button onClick={() => setEditing(null)} style={{ padding: '8px 14px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff' }}>Cancel</button>
+                  <button onClick={() => saveSetting({ msgTemplates: { reminder: tplRem, receipt: tplRec } })} style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: '#059669', color: '#fff', fontWeight: 600 }}>Save Templates</button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default SettingsSection;
