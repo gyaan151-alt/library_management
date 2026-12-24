@@ -381,7 +381,7 @@ function SettingsSection({ lib, cfg, putCfg, onBack, sbUrl, sbKey }) {
     } finally {
       setPassBusy(false);
     }
-  }
+  
 
   return (
     <div style={{ background: '#F0F6FA', minHeight: '100vh', padding: '16px 14px 90px', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
