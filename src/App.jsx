@@ -1088,6 +1088,7 @@ const [waCfg, setWaCfg] = useState({
       const p10 = clean10(bookForm.p);
       if (!bookForm.n.trim() || p10.length !== 10) { alert('Please enter valid Name and 10-digit mobile number.'); return; }
       setBookBusy(true);
+      setBookStatusMsg('आपका admission form submit हो रहा है... कृपया प्रतीक्षा करें।');
       try {
 const res = await fetch(
   `${SB_URL}/rest/v1/saas_students?lib_id=eq.${encodeURIComponent(bookMeta.lid)}&select=*`,
@@ -1139,9 +1140,9 @@ const resolvedFee = Number(bookForm.fee || shiftObj.fee || shiftObj.price || shi
         return;
       }
         setBookDone(true);
-      setBookStatusMsg('आपका admission form submit हो रहा है... कृपया प्रतीक्षा करें।');
+      setBookStatusMsg('आपका admission form सफलतापूर्वक submit हो गया है!');
       if (typeof setQrAdmissionStep === 'function') setQrAdmissionStep('done');
-      if (typeof setQrAdmissionStep === 'function') setQrAdmissionStep('done');
+    
       } catch { alert('Network error. Please try again.'); }
       finally { setBookBusy(false); }
     };
