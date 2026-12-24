@@ -210,6 +210,15 @@ const [waCfg, setWaCfg] = useState({
   const [bookForm, setBookForm] = useState({ n: '', p: '', em: '', a: '', s: 'Full-day 12 hours', par: '', dob: '' });
   const [bookDone, setBookDone] = useState(false);
   const [bookBusy, setBookBusy] = useState(false);
+  const [feeConfirmOpen, setFeeConfirmOpen] = useState(false);
+const [pendingFeeStudent, setPendingFeeStudent] = useState(null);
+const [pendingFeeAction, setPendingFeeAction] = useState(null);
+
+const openCollectFeesWithConfirm = (student, oldCollectHandler) => {
+  setPendingFeeStudent(student);
+  setPendingFeeAction(() => oldCollectHandler);
+  setFeeConfirmOpen(true);
+};
   const [bookStatusMsg, setBookStatusMsg] = useState('');
   const [attQrMob, setAttQrMob] = useState('');
   const [attQrStatus, setAttQrStatus] = useState('');
