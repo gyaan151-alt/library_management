@@ -1687,7 +1687,7 @@ const renderDashboardCharts = () => {
           </div>
         </div>
         <div style={{ display: 'flex', justifyContent: 'center' }}>
-         <div style={{ width: '160px', height: '160px', borderRadius: '50%', background: `conic-gradient(#d946ef 0deg ${paidDeg.toFixed(1)}deg, #facc15 0deg 360deg)` }} />
+          <div style={{ width: '160px', height: '160px', borderRadius: '50%', background: 'conic-gradient(#d946ef 0deg 180deg, #facc15 180deg 360deg)' }} />
         </div> 
       </div>
     </div>
