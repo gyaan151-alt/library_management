@@ -732,7 +732,7 @@ const [waCfg, setWaCfg] = useState({
           date: new Date().toLocaleDateString('en-IN'),
           shift: s.s,
           seat: s.seat || '-',
-          feePaid: `Due Amount: ${inr(s.fee)}${L.upi ? ` | UPI: ${L.upi}` : ''}`,
+         feePaid: `Due Amount: ${inr(s.fee)}${L.upi ? ` | UPI: ${L.upi}` : ''}`,
           validTill: statusLabel,
           libraryName: L.name,
           libraryAddress: L.addr || '',
