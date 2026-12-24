@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { jsPDF } from 'jspdf';
 import SettingsSection from './SettingsSection';
 const D = 86400000;
-const SB_URL = (import.meta.env.VITE_SUPABASE_URL || 'https://bcdagnpebhgjnzvullly.supabase.co').replace(/\/$/, '');
+const SB_URL = (import.meta.env.VITE_SUPABASE_URL || 'https://bcdagnpebhgjnzvullly.supabase.co').replace(/\/$/, ''); 
 const SB_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_gUzlbbQzDQyc1xEU3uZ7Ag_CyiFg0YS';
 const SB_ANON_KEY = SB_KEY;
 const VENDOR_UPI = import.meta.env.VITE_VENDOR_UPI || 'srlibrary@ybl';
