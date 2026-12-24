@@ -1088,9 +1088,27 @@ const [waCfg, setWaCfg] = useState({
       if (!bookForm.n.trim() || p10.length !== 10) { alert('Please enter valid Name and 10-digit mobile number.'); return; }
       setBookBusy(true);
       try {
-        const res = await fetch(`${SB_URL}/rest/v1/saas_students?lib_id=eq.${encodeURIComponent(bookMeta.lid)}&select=*`, { headers: sbHeaders() });
-        const rows = await res.json();
-        const existingList = rows?.[0]?.students_json ? JSON.parse(rows[0].students_json) : [];
+const res = await fetch(
+  `${SB_URL}/rest/v1/saas_students?lib_id=eq.${encodeURIComponent(bookMeta.lid)}&select=*`,
+  { headers: sbHeaders() }
+);
+if (!res.ok) {
+  const getErr = await res.text();
+  throw new Error(`GET ${res.status}: ${getErr || 'Failed to load students'}`);
+}
+const rows = await res.json();
+let existingList = [];
+const rawStudents = rows?.[0]?.students_json;
+if (Array.isArray(rawStudents)) {
+  existingList = rawStudents;
+} else if (typeof rawStudents === 'string' && rawStudents.trim()) {
+  try {
+    const parsed = JSON.parse(rawStudents);
+    existingList = Array.isArray(parsed) ? parsed : [];
+  } catch {
+    existingList = [];
+  }
+}
         const nid = Date.now();
         const shiftFeeMap = {
   'Afternoon 6 hours': 700,
