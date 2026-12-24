@@ -197,6 +197,7 @@ function SettingsSection({ lib, cfg, putCfg, onBack, sbUrl, sbKey }) {
     }
     return '';
   }
+  }
   useEffect(() => {
     const targetLibId = resolveLibraryId();
     if (!targetLibId || !key) return;
