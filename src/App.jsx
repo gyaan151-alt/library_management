@@ -1079,7 +1079,7 @@ const [waCfg, setWaCfg] = useState({
       setStatusMsg('Could not reach Cloud Database. Check internet.');
     }
   };
-/*
+
 
   // PUBLIC SELF-ADMISSION & BOOKING QR PAGE (?book=...)
 if (bookParam) {
