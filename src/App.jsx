@@ -3360,7 +3360,7 @@ const saveAutomationSettings = async () => {
               const disc = Number(feePayload?.discount || 0);
               const rawAmt = Number(feePayload?.amount);
              const extra = Math.max(0, Number(feePayload?.extraAmount || 0));
-const extraReason = feePayload?.extraReason || 'None';
+const extraReason = extra > 0 ? (feePayload?.extraReason || 'Extra Charge') : 'None';
 const durationLabel = feePayload?.duration || '1 Month';
 const baseFee = Number.isFinite(rawAmt) && rawAmt > 0 ? rawAmt : (dueSum || s.fee) + penSum;
 const amt = Math.max(0, baseFee + extra - disc);
