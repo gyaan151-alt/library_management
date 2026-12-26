@@ -1011,10 +1011,7 @@ const openCollectFeesWithConfirm = (student, oldCollectHandler) => {
         t('Previous due', P, y, 30, 0); t(rup(0), R, y, 30, 0, 'right');
 y += 16; x.fillStyle = '#bbb'; x.fillRect(P, y, W - 2 * P, 2);
 y += 48; t('Total fee', P, y, 30, 0); t(rup(lp.amt), R, y, 30, 0, 'right');
-```[cite: 18]
 
-इसके बीच **extra charge** (और ज़रूरत हो तो discount) की row ऐसे जोड़ दें:
-```js
 t('Previous due', P, y, 30, 0); t(rup(0), R, y, 30, 0, 'right');
 const extraAmt = Number(lp?.extra || 0);
 if (extraAmt > 0) {
