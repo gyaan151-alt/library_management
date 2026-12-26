@@ -129,7 +129,52 @@ function getDevLabel() {
   const br = /Edg/i.test(ua) ? 'Edge' : /Chrome/i.test(ua) ? 'Chrome' : /Firefox/i.test(ua) ? 'Firefox' : /Safari/i.test(ua) ? 'Safari' : 'Browser';
   return os + ' · ' + br;
 }
+function FeeConfirmBox({ student, onClose, onSubmit }) {
+  const [duration, setDuration] = useState('1 Month');
+  const [paymentMode, setPaymentMode] = useState('Cash');
+  const [amount, setAmount] = useState(String(student?.fee || ''));
+  const [discount, setDiscount] = useState('0');
 
+  return (
+    <div style={{ background: '#fff', borderRadius: 14, padding: 20, width: '100%', maxWidth: 400 }}>
+      <h3 style={{ marginTop: 0 }}>Fee Confirmation</h3>
+      <label style={{ display: 'block', marginBottom: 8 }}>
+        Duration
+        <select value={duration} onChange={(e) => setDuration(e.target.value)} style={{ width: '100%', padding: 8, marginTop: 4 }}>
+          <option value="1 Month">1 Month</option>
+          <option value="3 Months">3 Months</option>
+          <option value="6 Months">6 Months</option>
+        </select>
+      </label>
+      <label style={{ display: 'block', marginBottom: 8 }}>
+        Payment Mode
+        <select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)} style={{ width: '100%', padding: 8, marginTop: 4 }}>
+          <option value="Cash">Cash</option>
+          <option value="UPI">UPI</option>
+          <option value="Online">Online</option>
+        </select>
+      </label>
+      <label style={{ display: 'block', marginBottom: 8 }}>
+        Amount
+        <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} style={{ width: '100%', padding: 8, marginTop: 4 }} />
+      </label>
+      <label style={{ display: 'block', marginBottom: 14 }}>
+        Discount
+        <input type="number" value={discount} onChange={(e) => setDiscount(e.target.value)} style={{ width: '100%', padding: 8, marginTop: 4 }} />
+      </label>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+        <button type="button" onClick={onClose} style={{ padding: '8px 14px' }}>Cancel</button>
+        <button
+          type="button"
+          onClick={() => onSubmit({ duration, paymentMode, amount, discount })}
+          style={{ padding: '8px 16px', background: '#16a34a', color: '#fff', border: 0, borderRadius: 8 }}
+        >
+          Submit
+        </button>
+      </div>
+    </div>
+  );
+}
 export default function App() {
   const [acc, setAcc] = useState(() => {
     try {
@@ -3667,6 +3712,35 @@ const saveAutomationSettings = async () => {
         <button className={['acc', 'sub', 'wa', 'bk'].includes(view) ? 'on' : ''} onClick={() => setView('acc')}>⚙️<br />Account</button>
       </nav>
     )}
+      {feeConfirmOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 99999,
+            padding: 16,
+          }}
+        >
+          <FeeConfirmBox
+            student={pendingFeeStudent}
+            onClose={() => {
+              setFeeConfirmOpen(false);
+              setPendingFeeAction(null);
+            }}
+            onSubmit={(feePayload) => {
+              const fn = pendingFeeAction;
+              const stu = pendingFeeStudent;
+              setFeeConfirmOpen(false);
+              setPendingFeeAction(null);
+              if (typeof fn === 'function') fn(stu, feePayload);
+            }}
+          />
+        </div>
+      )}
     </>
 );
 }
