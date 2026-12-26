@@ -180,7 +180,7 @@ const [extraReason, setExtraReason] = useState('None');
         <button type="button" onClick={onClose} style={{ padding: '8px 14px' }}>Cancel</button>
         <button
           type="button"
-          onClick={() => onSubmit({ duration, paymentMode, amount, discount })}
+          onClick={() => onSubmit({ duration, paymentMode, amount, discount, extraAmount, extraReason })}
           style={{ padding: '8px 16px', background: '#16a34a', color: '#fff', border: 0, borderRadius: 8 }}
         >
           Submit
