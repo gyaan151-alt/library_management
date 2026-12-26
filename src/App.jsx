@@ -1010,7 +1010,7 @@ const openCollectFeesWithConfirm = (student, oldCollectHandler) => {
         y += 52;
         t('Previous due', P, y, 30, 0); t(rup(0), R, y, 30, 0, 'right');
 
-const extraAmt = Number(lp?.extra || 0);
+const extraAmt = Number(lp?.extra ?? lp?.extraAmount ?? 0);
 if (extraAmt > 0) {
   y += 44;
   const extraLbl = lp?.extraReason && lp.extraReason !== 'None' ? lp.extraReason : 'Extra charge';
