@@ -134,7 +134,8 @@ function FeeConfirmBox({ student, onClose, onSubmit }) {
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [amount, setAmount] = useState(String(student?.fee || ''));
   const [discount, setDiscount] = useState('0');
-
+const [extraAmount, setExtraAmount] = useState('0');
+const [extraReason, setExtraReason] = useState('None');
   return (
     <div style={{ background: '#fff', borderRadius: 14, padding: 20, width: '100%', maxWidth: 400 }}>
       <h3 style={{ marginTop: 0 }}>Fee Confirmation</h3>
@@ -157,6 +158,19 @@ function FeeConfirmBox({ student, onClose, onSubmit }) {
       <label style={{ display: 'block', marginBottom: 8 }}>
         Amount
         <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} style={{ width: '100%', padding: 8, marginTop: 4 }} />
+      </label>
+      <label style={{ display: 'block', marginBottom: 8 }}>
+        Extra Charges Type
+        <select value={extraReason} onChange={(e) => setExtraReason(e.target.value)} style={{ width: '100%', padding: 8, marginTop: 4 }}>
+          <option value="None">None</option>
+          <option value="Registration Fee">Registration Fee</option>
+          <option value="Seat Reservation">Seat Reservation</option>
+          <option value="Penalty">Penalty</option>
+        </select>
+      </label>
+      <label style={{ display: 'block', marginBottom: 8 }}>
+        Extra Amount
+        <input type="number" value={extraAmount} onChange={(e) => setExtraAmount(e.target.value)} style={{ width: '100%', padding: 8, marginTop: 4 }} />
       </label>
       <label style={{ display: 'block', marginBottom: 14 }}>
         Discount
