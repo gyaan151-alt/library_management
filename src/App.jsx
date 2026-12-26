@@ -1009,8 +1009,28 @@ const openCollectFeesWithConfirm = (student, oldCollectHandler) => {
         t(rup(lp.amt), R, y, 30, 0, 'right');
         y += 52;
         t('Previous due', P, y, 30, 0); t(rup(0), R, y, 30, 0, 'right');
-        y += 16; x.fillStyle = '#bbb'; x.fillRect(P, y, W - 2 * P, 2);
-        y += 48; t('Total fee', P, y, 30, 0); t(rup(lp.amt), R, y, 30, 0, 'right');
+y += 16; x.fillStyle = '#bbb'; x.fillRect(P, y, W - 2 * P, 2);
+y += 48; t('Total fee', P, y, 30, 0); t(rup(lp.amt), R, y, 30, 0, 'right');
+```[cite: 18]
+
+इसके बीच **extra charge** (और ज़रूरत हो तो discount) की row ऐसे जोड़ दें:
+```js
+t('Previous due', P, y, 30, 0); t(rup(0), R, y, 30, 0, 'right');
+const extraAmt = Number(lp?.extra || 0);
+if (extraAmt > 0) {
+  y += 44;
+  const extraLbl = lp?.extraReason && lp.extraReason !== 'None' ? lp.extraReason : 'Extra charge';
+  t(extraLbl, P, y, 30, 0);
+  t(rup(extraAmt), R, y, 30, 0, 'right');
+}
+const discAmt = Number(lp?.discount || 0);
+if (discAmt > 0) {
+  y += 44;
+  t('Discount', P, y, 30, 0);
+  t('-' + rup(discAmt), R, y, 30, 0, 'right');
+}
+y += 16; x.fillStyle = '#bbb'; x.fillRect(P, y, W - 2 * P, 2);
+y += 48; t('Total fee', P, y, 30, 0); t(rup(lp.amt), R, y, 30, 0, 'right');
         y += 52; t('Fee received', P, y, 30, 0); t(rup(lp.amt), R, y, 30, 0, 'right');
         y += 96; u('RECEIPT FOR PAYMENT', W / 2, y, 40, 0, 'center');
         y += 92; t('Full fee amount received!', P, y, 22, 0, 'left', '#444');
