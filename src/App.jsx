@@ -3507,7 +3507,18 @@ const amt = Math.max(0, baseFee + extra - disc);
                 <div className="card" style={{ textAlign: 'center' }}>
                   <span style={{ display: 'block', textAlign: 'left' }}>Fee for this shift</span>
                   <b style={{ fontSize: 32, textAlign: 'left', margin: '4px 0 12px' }}>{inr(finalPay)}</b>
-
+{(() => {
+  const lastPaid = Array.isArray(s?.paid) && s.paid.length ? s.paid[s.paid.length - 1] : null;
+  if (!lastPaid || !(Number(lastPaid.extra) > 0)) return null;
+  const label = lastPaid.extraReason && lastPaid.extraReason !== 'None'
+    ? lastPaid.extraReason
+    : 'Extra Charge';
+  return (
+    <div style={{ marginTop: 6, fontSize: 13 }}>
+      {label}: ₹{lastPaid.extra}
+    </div>
+  );
+})()}
                   {lib?.qr ? (
                     <img
                       alt="Library Payment QR"
