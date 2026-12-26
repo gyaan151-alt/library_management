@@ -3352,15 +3352,7 @@ const saveAutomationSettings = async () => {
     duration: durationLabel,
   },
 ],
-```[cite: 20]
 
-### ध्यान रखने वाली 1 बात
-* **लाइन 3339** के ठीक ऊपर `disc`, `extra`, `extraReason`, `baseFee`, `amt`, `mode`, `durationLabel` भी define होने चाहिए (यदि वे पहले से ऊपर नहीं हैं, तो `const updated = {` से ठीक पहले वही 7 lines डाल दें)।
-* `putStudents`, `sendConfirmReceiptEmail`, `setPayId`, `setIcMode(false)`, `setView('pay')` (**लाइन 3345–3349**) को बिल्कुल न छेड़ें[cite: 20]।
-
-### Commit और verify
-1. **Commit changes** दबाएँ और Vercel का build **Ready** होने दें[cite: 20]।
-2. `library.satyamitsolution.co.in` पर `Ctrl + Shift + R` से hard refresh करके **Collect Fee** से test entry डालें और receipt preview में total/discount/extra check करें।
                 pens: [],
               };
               putStudents(students.map((x) => (x.id === s.id ? updated : x)));
