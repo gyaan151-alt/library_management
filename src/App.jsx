@@ -2342,6 +2342,7 @@ const renderDashboardCharts = () => {
             )}
             <MenuItem title="Daily Attendance" crown desc="Manage daily student attendance" color="#16a34a" onClick={() => { setSubTab('att'); setView('sub'); }} />
             <MenuItem title="Students Icard" crown desc="Download student ID cards" color="#2563eb" onClick={() => setView('list')} />
+            <MenuItem title="Trial Booking QR" crown desc="Student trial booking QR" color="#0284c7" onClick={() => { setSubTab('trialqr'); setView('sub'); }} />
             <MenuItem title="Admission & Booking QR" crown desc="Student admission & booking QR" color="#0d9488" onClick={() => { setSubTab('qr'); setView('sub'); }} />
             <MenuItem title="Attendance QR" crown desc="Student attendance QR" color="#16a34a" onClick={() => { setSubTab('attqr'); setView('sub'); }} />
             <MenuItem title="Daily Newspaper & E-Books" crown desc="Send daily newspaper to all students at once or individually" color="#7c3aed" onClick={() => { setSubTab('eb'); setView('sub'); }} />
