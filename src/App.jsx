@@ -1163,6 +1163,61 @@ y += 48; t('Total fee', P, y, 30, 0); t(rup(lp.amt), R, y, 30, 0, 'right');
       setStatusMsg('Could not reach Cloud Database. Check internet.');
     }
   };
+  const trialParam = new URLSearchParams(window.location.search).get('trial');
+  // PUBLIC TRIAL BOOKING QR PAGE (?trial=...)
+      if (trialParam) {
+        let trialMeta = { libId: '', lib: 'S R Library Self Study Centre' };
+        try {
+          trialMeta = JSON.parse(decodeURIComponent(escape(atob(trialParam))));
+        } catch {}
+        const submitPublicTrial = async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.currentTarget);
+          const n = String(fd.get('name') || '').trim();
+          const p = clean10(String(fd.get('mobile') || ''));
+          const email = String(fd.get('email') || '').trim();
+          const date = String(fd.get('date') || new Date().toISOString().slice(0, 10));
+          if (!n || p.length !== 10) {
+            alert('Please enter valid Name and 10-digit mobile number.');
+            return;
+          }
+          try {
+            const { data: rows } = await sb
+              .from('saas_libraries')
+              .select('id, cfg_json')
+              .eq('id', trialMeta.libId)
+              .limit(1);
+            const curCfg = rows?.[0]?.cfg_json || {};
+            const nextTr = [
+              ...(curCfg.tr || []),
+              { id: Date.now(), n, p, email, date, s: curCfg.sh?.[0]?.n || '', days: curCfg.defaultTrialDays || 3 },
+            ];
+            await sb
+              .from('saas_libraries')
+              .update({ cfg_json: { ...curCfg, tr: nextTr } })
+              .eq('id', trialMeta.libId);
+            alert('Trial booking submitted! Library team will contact you.');
+            e.currentTarget.reset();
+          } catch {
+            alert('Could not submit trial booking. Please try again.');
+          }
+        };
+        return (
+          <div style={{ maxWidth: 420, margin: '32px auto', padding: 20, background: '#fff', borderRadius: 12 }}>
+            <h2 style={{ marginTop: 0 }}>{trialMeta.lib || 'S R Library Self Study Centre'}</h2>
+            <p style={{ color: '#64748b', fontSize: 13 }}>Book your free trial</p>
+            <form onSubmit={submitPublicTrial} style={{ display: 'grid', gap: 10 }}>
+              <input name="name" placeholder="Name" required style={{ padding: 10 }} />
+              <input name="mobile" type="tel" maxLength={10} placeholder="Mobile" required style={{ padding: 10 }} />
+              <input name="email" type="email" placeholder="Email ID" style={{ padding: 10 }} />
+              <input name="date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} style={{ padding: 10 }} />
+              <button type="submit" style={{ padding: 12, background: '#2563eb', color: '#fff', border: 0, borderRadius: 8, fontWeight: 600 }}>
+                Submit Trial Booking
+              </button>
+            </form>
+          </div>
+        );
+      }
   // PUBLIC SELF-ADMISSION & BOOKING QR PAGE (?book=...)
   if (bookParam) {
     let bookMeta = { lid: '', lib: 'Library' };
