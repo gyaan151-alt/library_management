@@ -201,6 +201,7 @@ export default function App() {
   const [lib, setLib] = useState(null);
   const [students, setStudents] = useState([]);
   const [cfg, setCfg] = useState(blankCfg());
+  const [trialMailTarget, setTrialMailTarget] = useState(null);
 const [waCfg, setWaCfg] = useState({
     auto_email_enabled: true,
     email_days_before: 2,
@@ -2534,23 +2535,80 @@ const renderDashboardCharts = () => {
             Register {cfg.defaultTrialDays || 3}-Day Trial
           </button>
 
-          {(cfg.tr || []).length > 0 && (
+         {(cfg.tr || []).length > 0 && (
             <div style={{ marginTop: 14, borderTop: '1px solid #e2e8f0', paddingTop: 10 }}>
-              {(cfg.tr || []).map((t, i) => (
-                <div
-                  key={t.id || i}
-                  style={{
-                    padding: '8px 0',
-                    borderBottom: '1px dashed #cbd5e1',
-                    fontSize: 13,
-                  }}
-                >
-                  <div><b>{t.n || t.name || '-'}</b></div>
-                  <div>📞 {t.p || t.mobile || '-'}</div>
-                  <div>✉️ {t.email || '-'}</div>
-                  <div>📅 {t.date || t.startDate || '-'}</div>
-                </div>
-              ))}
+              {(cfg.tr || []).map((t, i) => {
+                const name = t.n || t.name || '-';
+                const phone = t.p || t.mobile || '-';
+                const email = (t.email || '').trim();
+                const date = t.date || t.startDate || '-';
+                const subject = encodeURIComponent(`3-Day Trial - ${lib?.name || 'S R Library Self Study Centre'}`);
+                const body = encodeURIComponent(
+                  `Namaste ${name},\n\nYour trial starts on ${date} at ${lib?.name || 'S R Library Self Study Centre'}.\n\nRegards,\n${lib?.name || 'Management'}`
+                );
+                return (
+                  <div
+                    key={t.id || i}
+                    style={{
+                      padding: '10px 0',
+                      borderBottom: '1px dashed #cbd5e1',
+                      fontSize: 13,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'flex-start',
+                      gap: 8,
+                    }}
+                  >
+                    <div>
+                      <div><b>{name}</b></div>
+                      <div>📞 {phone}</div>
+                      <div>✉️ {email || '-'}</div>
+                      <div>📅 {date}</div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                      {email ? (
+                        <a
+                          href={`mailto:${email}?subject=${subject}&body=${body}`}
+                          style={{
+                            background: '#2563eb',
+                            color: '#fff',
+                            padding: '6px 10px',
+                            borderRadius: 6,
+                            textDecoration: 'none',
+                            fontSize: 12,
+                            fontWeight: 600,
+                          }}
+                        >
+                          ✉️ Mail
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => alert('Is student ki Email ID nahi dali gayi hai.')}
+                          style={{ background: '#94a3b8', color: '#fff', padding: '6px 10px', borderRadius: 6, border: 0, fontSize: 12 }}
+                        >
+                          ✉️ Mail
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!window.confirm(`${name} ko trial list se delete karein?`)) return;
+                          putCfg({
+                            ...cfg,
+                            tr: (cfg.tr || []).filter((x, idx) =>
+                              t.id ? x.id !== t.id : idx !== i
+                            ),
+                          });
+                        }}
+                        style={{ background: '#dc2626', color: '#fff', padding: '6px 10px', borderRadius: 6, border: 0, fontSize: 12 }}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
