@@ -2502,17 +2502,59 @@ const renderDashboardCharts = () => {
               );
             })()}
 
-            {subTab === 'trial' && (
-              <div className="card">
-                <b style={{ fontSize: 17 }}>Trial Students ({(cfg.tr || []).length})</b>
-                <input id="tn" placeholder="Name" /><input id="tp" type="tel" maxLength={10} placeholder="Mobile" />
-                <button className="full" onClick={() => {
-                  const n = document.getElementById('tn').value.trim(); const p = clean10(document.getElementById('tp').value);
-                  const td = cfg.defaultTrialDays || 3;
-                  if (n && p.length === 10) putCfg({ ...cfg, tr: [...(cfg.tr || []), { id: Date.now(), n, p, s: cfg.sh[0]?.n || '', days: td, end: Date.now() + td * D }] });
-                }}>Register {cfg.defaultTrialDays || 3}-Day Trial</button>
-              </div>
-            )}
+           {subTab === 'trial' && (
+        <div className="card">
+          <b style={{ fontSize: 17 }}>Trial Students ({(cfg.tr || []).length})</b>
+          <input id="tn" placeholder="Name" />
+          <input id="tp" type="tel" maxLength={10} placeholder="Mobile" />
+          <input id="te" type="email" placeholder="Email ID" />
+          <input id="td" type="date" defaultValue={new Date().toISOString().slice(0, 10)} />
+          <button
+            className="full"
+            onClick={() => {
+              const n = document.getElementById('tn').value.trim();
+              const p = clean10(document.getElementById('tp').value);
+              const email = (document.getElementById('te')?.value || '').trim();
+              const date = document.getElementById('td')?.value || new Date().toISOString().slice(0, 10);
+              const td = cfg.defaultTrialDays || 3;
+              if (n && p.length === 10) {
+                putCfg({
+                  ...cfg,
+                  tr: [
+                    ...(cfg.tr || []),
+                    { id: Date.now(), n, p, email, date, s: cfg.sh?.[0]?.n || '', days: td },
+                  ],
+                });
+                document.getElementById('tn').value = '';
+                document.getElementById('tp').value = '';
+                if (document.getElementById('te')) document.getElementById('te').value = '';
+              }
+            }}
+          >
+            Register {cfg.defaultTrialDays || 3}-Day Trial
+          </button>
+
+          {(cfg.tr || []).length > 0 && (
+            <div style={{ marginTop: 14, borderTop: '1px solid #e2e8f0', paddingTop: 10 }}>
+              {(cfg.tr || []).map((t, i) => (
+                <div
+                  key={t.id || i}
+                  style={{
+                    padding: '8px 0',
+                    borderBottom: '1px dashed #cbd5e1',
+                    fontSize: 13,
+                  }}
+                >
+                  <div><b>{t.n || t.name || '-'}</b></div>
+                  <div>📞 {t.p || t.mobile || '-'}</div>
+                  <div>✉️ {t.email || '-'}</div>
+                  <div>📅 {t.date || t.startDate || '-'}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
             {subTab === 'enq' && (
               <div className="card">
