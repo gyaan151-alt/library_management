@@ -3765,16 +3765,7 @@ const amt = Math.max(0, baseFee + extra - disc);
       )}
     </main>
 
-    {/* BOTTOM NAVIGATION BAR */}
-    {me && !['setup', 'auth', 'lock', 'super'].includes(view) && (
-      <nav>
-        {role === 'admin' && <button className={view === 'dash' ? 'on' : ''} onClick={() => setView('dash')}>📊<br />Dashboard</button>}
-        <button className={['list', 'sp', 'pay'].includes(view) ? 'on' : ''} onClick={() => setView('list')}>👥<br />Students</button>
-        <button className={view === 'add' ? 'on' : ''} onClick={() => setView('add')}>➕<br />Add</button>
-        <button className={['acc', 'sub', 'wa', 'bk'].includes(view) ? 'on' : ''} onClick={() => setView('acc')}>⚙️<br />Account</button>
-      </nav>
-    )}
-      {feeConfirmOpen && (
+{feeConfirmOpen && (
         <div
           style={{
             position: 'fixed',
@@ -3802,41 +3793,44 @@ const amt = Math.max(0, baseFee + extra - disc);
             }}
           />
         </div>
-  {mobileDrawerOpen && <div
-    onClick={() => setMobileDrawerOpen(false)}
-    style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 9999, display: 'flex' }}
-  >
-    <aside
-      onClick={(e) => e.stopPropagation()}
-      style={{ width: 'min(82vw, 320px)', height: '100%', background: '#0f172a', color: '#fff', padding: 16, overflowY: 'auto' }}
-    >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <div>
-          <div style={{ fontWeight: 700 }}>{lib?.name || 'Library Manager'}</div>
-          <div style={{ fontSize: 12, opacity: 0.8 }}>Owner Workspace</div>
-        </div>
-        <button
-          type="button"
+      )}
+
+      {mobileDrawerOpen && (
+        <div
           onClick={() => setMobileDrawerOpen(false)}
-          style={{ background: 'transparent', color: '#fff', border: '1px solid #334155', borderRadius: 6, padding: '4px 8px' }}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 9999, display: 'flex' }}
         >
-          ✕
-        </button>
-      </div>
+          <aside
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: 'min(82vw, 320px)', height: '100%', background: '#0f172a', color: '#fff', padding: 16, overflowY: 'auto' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <div>
+                <div style={{ fontWeight: 700 }}>{lib?.name || 'Library Manager'}</div>
+                <div style={{ fontSize: 12, opacity: 0.8 }}>Owner Workspace</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(false)}
+                style={{ background: 'transparent', color: '#fff', border: '1px solid #334155', borderRadius: 6, padding: '4px 8px' }}
+              >
+                ✕
+              </button>
+            </div>
 
-      {typeof renderGoogleBackupWidget === 'function' && renderGoogleBackupWidget(role === 'owner')}
-      {typeof renderSubscriptionBox === 'function' && renderSubscriptionBox(false)}
+            {typeof renderGoogleBackupWidget === 'function' && renderGoogleBackupWidget(role === 'owner')}
+            {typeof renderSubscriptionBox === 'function' && renderSubscriptionBox(false)}
 
-      <button
-        type="button"
-        onClick={() => { setShowSettings(true); setMobileDrawerOpen(false); }}
-        style={{ width: '100%', marginTop: 10, padding: 10, borderRadius: 8, border: 0, background: '#2563eb', color: '#fff' }}
-      >
-        Account Settings
-      </button>
-    </aside>
-  </div>
-    )}
+            <button
+              type="button"
+              onClick={() => { setShowSettings(true); setMobileDrawerOpen(false); }}
+              style={{ width: '100%', marginTop: 10, padding: 10, borderRadius: 8, border: 0, background: '#2563eb', color: '#fff' }}
+            >
+              Account Settings
+            </button>
+          </aside>
+        </div>
+      )}
     </>
-);
+  );
 }
