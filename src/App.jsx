@@ -2723,7 +2723,61 @@ const renderDashboardCharts = () => {
                 </div>
               );
             })()}
-
+{subTab === 'trialqr' && (() => {
+        const trialPayload = btoa(
+          unescape(
+            encodeURIComponent(
+              JSON.stringify({
+                libId: lib?.id || me?.libId || '',
+                lib: lib?.name || 'S R Library Self Study Centre',
+              })
+            )
+          )
+        );
+        const trialUrl = `${window.location.origin}/?trial=${encodeURIComponent(trialPayload)}`;
+        const qimg = `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${encodeURIComponent(trialUrl)}`;
+        const waText = encodeURIComponent(
+          `Namaste! ${lib?.name || 'S R Library Self Study Centre'} mein free trial booking ke liye is link par click karein:\n${trialUrl}`
+        );
+        return (
+          <div className="card" style={{ textAlign: 'center' }}>
+            <b style={{ fontSize: 18 }}>Trial Booking QR</b>
+            <div style={{ color: '#64748b', fontSize: 13, marginTop: 4, marginBottom: 14 }}>
+              Students scan karke apni online trial booking kar sakte hain:
+            </div>
+            <img
+              src={qimg}
+              alt="Trial Booking QR"
+              style={{ margin: '12px auto', display: 'block', borderRadius: 12, border: '1px solid var(--bd)' }}
+            />
+            <input
+              readOnly
+              value={trialUrl}
+              style={{ width: '100%', padding: 8, marginBottom: 12, fontSize: 12 }}
+            />
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(trialUrl);
+                  alert('Trial link copied!');
+                }}
+                style={{ background: '#16a34a', color: '#fff', padding: '8px 16px', borderRadius: 8, border: 0, fontWeight: 600 }}
+              >
+                Copy Link
+              </button>
+              <a
+                href={`https://wa.me/?text=${waText}`}
+                target="_blank"
+                rel="noreferrer"
+                style={{ background: '#2563eb', color: '#fff', padding: '8px 16px', borderRadius: 8, textDecoration: 'none', fontWeight: 600 }}
+              >
+                Share on WhatsApp
+              </a>
+            </div>
+          </div>
+        );
+      })()}
             {subTab === 'qr' && (() => {
               const bookPayload = btoa(unescape(encodeURIComponent(JSON.stringify({ lid: me.libId, lib: lib?.name || 'Library' }))));
               const bookUrl = `${window.location.origin}/?book=${encodeURIComponent(bookPayload)}`;
