@@ -2598,7 +2598,7 @@ const renderDashboardCharts = () => {
                 const phone = t.p || t.mobile || '-';
                 const email = (t.email || '').trim();
                 const date = t.date || t.startDate || '-';
-                const subject = encodeURIComponent(`3-Day Trial - ${lib?.name || 'S R Library Self Study Centre'}`);
+                const subject = encodeURIComponent(`1-Day Trial - ${lib?.name || 'S R Library Self Study Centre'}`);
                 const body = encodeURIComponent(
                   `Namaste ${name},\n\nYour trial starts on ${date} at ${lib?.name || 'S R Library Self Study Centre'}.\n\nRegards,\n${lib?.name || 'Management'}`
                 );
