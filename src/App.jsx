@@ -2348,7 +2348,7 @@ const renderDashboardCharts = () => {
             <MenuItem title="Daily Newspaper & E-Books" crown desc="Send daily newspaper to all students at once or individually" color="#7c3aed" onClick={() => { setSubTab('eb'); setView('sub'); }} />
             <MenuItem title="Trial Students" desc="Register 1 to 15 day trials" color="#f59e0b" onClick={() => { setSubTab('trial'); setView('sub'); }} />
             <MenuItem title="Enquiry Students" desc={`${(cfg.en || []).length} enquiries`} color="#9333ea" onClick={() => { setSubTab('enq'); setView('sub'); }} />
-
+            <MenuItem title="Seat Map" crown desc="Visual seat occupancy map" color="#0ea5e9" onClick={() => { setSubTab('seat'); setView('sub'); }} />
             <SectionHeading title="PAYMENTS & EXPENSES" color="#dc2626" />
             <MenuItem title="Library Expenses" desc="Track and manage expenses" color="#ef4444" onClick={() => { setSubTab('exp'); setView('sub'); }} />
             <MenuItem title="Payment QR" desc="Library payment QR" color="#16a34a" onClick={() => { setSubTab('payqr'); setView('sub'); }} />
