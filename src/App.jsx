@@ -2690,6 +2690,29 @@ const renderDashboardCharts = () => {
                   <select value={seatShiftIdx} onChange={(e) => setSeatShiftIdx(+e.target.value)}>
                     {cfg.sh.map((x, i) => <option key={x.n} value={i}>{x.n}</option>)}
                   </select>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+  <button
+    type="button"
+    onClick={() => {
+      const nextSeats = (cfg.seats || 30) + 1;
+      putCfg({ ...cfg, seats: nextSeats });
+    }}
+    style={{ background: '#16a34a', color: '#fff', border: 0, borderRadius: 8, padding: '6px 12px', fontWeight: 600, cursor: 'pointer' }}
+  >
+    + Add Seat
+  </button>
+  <button
+    type="button"
+    onClick={() => {
+      const cur = cfg.seats || 30;
+      if (cur <= 1) return;
+      putCfg({ ...cfg, seats: cur - 1 });
+    }}
+    style={{ background: '#dc2626', color: '#fff', border: 0, borderRadius: 8, padding: '6px 12px', fontWeight: 600, cursor: 'pointer' }}
+  >
+    - Delete Last Seat
+  </button>
+</div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 6, marginTop: 10 }}>
                     {Array.from({ length: cfg.seats || 30 }, (_, idx) => {
                       const num = idx + 1;
