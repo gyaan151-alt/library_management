@@ -37,7 +37,7 @@ const blankCfg = () => ({
   eb: [],
   devs: [],
   regFee: 0,
-  defaultTrialDays: 3,
+  defaultTrialDays: 1,
   autoRem: { enabled: true, includeQr: true, lang: 'hinglish', note: '' },
   emailAuto: { senderEmail: SUPPORT_EMAIL, autoOnConfirm: true, autoRenewalRem: true },
   sub: { plan: 'Not Started', exp: 0, seatsLimit: 50, trialUsed: false, manualLock: false },
@@ -1190,7 +1190,7 @@ y += 48; t('Total fee', P, y, 30, 0); t(rup(lp.amt), R, y, 30, 0, 'right');
             const curCfg = rows?.[0]?.cfg_json || {};
             const nextTr = [
               ...(curCfg.tr || []),
-              { id: Date.now(), n, p, email, date, s: curCfg.sh?.[0]?.n || '', days: curCfg.defaultTrialDays || 3 },
+              { id: Date.now(), n, p, email, date, s: curCfg.sh?.[0]?.n || '', days: curCfg.defaultTrialDays || 1 },
             ];
             await sb
               .from('saas_libraries')
