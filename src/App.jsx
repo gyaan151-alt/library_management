@@ -2713,13 +2713,47 @@ const renderDashboardCharts = () => {
     - Delete Last Seat
   </button>
 </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 6, marginTop: 10 }}>
-                    {Array.from({ length: cfg.seats || 30 }, (_, idx) => {
-                      const num = idx + 1;
-                      const o = occ(sh, num);
-                      return <button key={num} style={{ padding: '10px 0', background: o ? '#dc2626' : '#16a34a' }} onClick={() => setSelSeatNum(num)}>{num}</button>;
-                    })}
-                  </div>
+                  <div style={{ display: 'flex', gap: 12, fontSize: 12, marginTop: 10, flexWrap: 'wrap' }}>
+  <span>🟢 Empty</span>
+  <span>🟡 Booked</span>
+  <span>🔴 Expired</span>
+</div>
+
+<div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 6, marginTop: 8 }}>
+  {Array.from({ length: cfg.seats || 30 }, (_, idx) => {
+    const num = idx + 1;
+    const o = occ(sh, num);
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const expStr = String(o?.exp || o?.expiry || o?.dueDate || o?.endDate || '').slice(0, 10);
+    const isExpired = !!o && (
+      o?.expired === true ||
+      o?.st === 'expired' ||
+      (expStr && expStr < todayStr)
+    );
+
+    const bg = !o ? '#16a34a' : isExpired ? '#dc2626' : '#eab308';
+    const fg = !o || isExpired ? '#fff' : '#111827';
+
+    return (
+      <button
+        key={num}
+        type="button"
+        style={{
+          padding: '10px 0',
+          background: bg,
+          color: fg,
+          border: selSeatNum === num ? '2px solid #0f172a' : '0',
+          borderRadius: 8,
+          fontWeight: 700,
+          cursor: 'pointer',
+        }}
+        onClick={() => setSelSeatNum(num)}
+      >
+        {num}
+      </button>
+    );
+  })}
+</div>
                   {selSeatNum && (
                     <div style={{ marginTop: 10, padding: 10, border: '1px solid var(--bd)', borderRadius: 12 }}>
                       {selOcc ? <b>Seat {selSeatNum}: {selOcc.n} ({selOcc.s})</b> : <b>Seat {selSeatNum} is empty</b>}
