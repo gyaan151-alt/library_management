@@ -2588,7 +2588,7 @@ const renderDashboardCharts = () => {
               }
             }}
           >
-            Register {cfg.defaultTrialDays || 3}-Day Trial
+            Register {cfg.defaultTrialDays || 1}-Day Trial
           </button>
 
          {(cfg.tr || []).length > 0 && (
