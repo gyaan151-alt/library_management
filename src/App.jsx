@@ -2024,15 +2024,15 @@ const renderDashboardCharts = () => {
 {showBackup && renderGoogleBackupWidget(false)}
 
             {/* AUTO EMAIL & WHATSAPP RENEWAL REMINDERS */}
-<div className="card" style={{ borderLeft: '5px solid #7c3aed' }}>
+<div className="card" style={{ borderLeft: '5px solid #7c3aed', padding: '10px 14px', marginBottom: 10 }}>
         <div
           className="row"
           style={{ alignItems: 'center', cursor: 'pointer' }}
           onClick={() => setShowEmailList((p) => !p)}
         >
           <div>
-            <b style={{ fontSize: 16, margin: 0, color: '#5b21b6' }}>Auto Email Renewal Reminder (Resend)</b>
-            <span style={{ display: 'block', marginTop: 2 }}>
+           <b style={{ fontSize: 14, margin: 0, color: '#5b21b6', lineHeight: 1.2 }}>Auto Email Renewal Reminder (Resend)</b>
+           <span style={{ display: 'block', marginTop: 1, fontSize: 12, lineHeight: 1.25 }}>
               Window: <b>-2 to +2d</b> · Due: <b>{autoEmailWindowList.length}</b>
             </span>
           </div>
