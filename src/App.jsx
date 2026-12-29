@@ -3802,8 +3802,7 @@ const amt = Math.max(0, baseFee + extra - disc);
             }}
           />
         </div>
-      {mobileDrawerOpen && (
-  <div
+  {mobileDrawerOpen && <div
     onClick={() => setMobileDrawerOpen(false)}
     style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 9999, display: 'flex' }}
   >
@@ -3837,7 +3836,7 @@ const amt = Math.max(0, baseFee + extra - disc);
       </button>
     </aside>
   </div>
-)}
+
       )}
     </>
 );
