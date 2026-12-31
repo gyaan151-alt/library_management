@@ -1007,7 +1007,7 @@ const openCollectFeesWithConfirm = (student, oldCollectHandler) => {
         const pe = new Date(lp.d).setMonth(new Date(lp.d).getMonth() + 1);
         const w1 = t('Fee for ', P, y, 30, 0);
         t(dmy(ps) + ' - ' + dmy(pe), P + w1, y, 30, 1);
-        t(rup(lp.amt), R, y, 30, 0, 'right');
+       t(rup(Number(lp?.baseFee ?? lp?.fee ?? s.fee ?? lp?.amt ?? 0)), R, y, 30, 0, 'right');
         y += 52;
         t('Previous due', P, y, 30, 0); t(rup(0), R, y, 30, 0, 'right');
 
