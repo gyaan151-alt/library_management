@@ -1025,8 +1025,10 @@ if (discAmt > 0) {
   t('-' + rup(discAmt), R, y, 30, 0, 'right');
 }
 y += 16; x.fillStyle = '#bbb'; x.fillRect(P, y, W - 2 * P, 2);
-y += 48; t('Total fee', P, y, 30, 0); t(rup(lp.amt), R, y, 30, 0, 'right');
-        y += 52; t('Fee received', P, y, 30, 0); t(rup(lp.amt), R, y, 30, 0, 'right');
+const baseAmt = Number(lp?.baseFee ?? lp?.fee ?? lp?.amt ?? 0);
+const finalTotal = Math.max(0, baseAmt + extraAmt - discAmt);        
+y += 48; t('Total fee', P, y, 30, 0); t(rup(finalTotal), R, y, 30, 0, 'right');
+       y += 52; t('Fee received', P, y, 30, 0); t(rup(finalTotal), R, y, 30, 0, 'right');
         y += 96; u('RECEIPT FOR PAYMENT', W / 2, y, 40, 0, 'center');
         y += 92; t('Full fee amount received!', P, y, 22, 0, 'left', '#444');
         t('Signature', R, y - 8, 28, 0, 'right');
