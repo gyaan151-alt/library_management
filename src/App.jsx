@@ -2522,12 +2522,16 @@ const renderDashboardCharts = () => {
                       <div className="acts" style={{ marginTop: 12 }}>
                         <button
                           className="g"
-                          onClick={() => {
+                          onClick={() => {const baseFee = Number(s.baseFee ?? s.fee ?? 0);
+const extraAmt = Number(s.extraFee ?? s.extra ?? s.admissionFee ?? 0) + Number(s.lockerFee ?? 0);
+const discAmt = Number(s.discount ?? 0);
+const finalAmt = Math.max(0, baseFee + extraAmt - discAmt);
+                            
                             const updated = {
                               ...s,
                               st: 'ok',
-                              exp: Date.now() + 30 * D,
-                              paid: [...(s.paid || []), { d: Date.now(), amt: s.fee, mode: s.payMode || s.rcv?.mode || 'Cash' }],
+        paid: [...(s.paid || []), { d: Date.now(), amt: finalAmt, baseFee, fee: baseFee, extra: extraAmt, extraReason: s.extraReason || 'Admission / Extra Fee', discount: discAmt, mode: s.payMode || s.rcv?.mode || 'Cash' }],
+          
                             };
                             putStudents(students.map((x) => (x.id === s.id ? updated : x)));
                             sendConfirmReceiptEmail(updated, true);
