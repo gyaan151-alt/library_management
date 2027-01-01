@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
-function SettingsSection({ lib, cfg, putCfg, onBack, sbUrl, sbKey }) {
+function SettingsSection({ lib, cfg, putCfg, onBack, sbUrl, sbKey, onSavedWaCfg }) {
   const url = (sbUrl || 'https://bcdagnpebhgjnzvullly.supabase.co').replace(/\/+$/, '');
   const key = (sbKey || '').trim();
 
@@ -293,16 +293,18 @@ function SettingsSection({ lib, cfg, putCfg, onBack, sbUrl, sbKey }) {
         return;
       }
 
-      setAutoCfg((prev) => ({
-        ...prev,
-        auto_wa_enabled: payload.auto_wa_enabled,
-        auto_admission_wa_receipt: payload.auto_admission_wa_receipt,
-      }));
+     setAutoCfg((prev) => ({
+  ...prev,
+  ...payload,
+}));
       setAutoMsg(
         hasWaKey
           ? 'Automation settings saved (API Auto enabled where checked).'
           : 'Automation settings saved (WhatsApp Manual mode active; add API keys to enable Auto WA).'
       );
+      if (typeof onSavedWaCfg === 'function') {
+        onSavedWaCfg(payload);
+      }
     } catch (err) {
       setAutoMsg(err?.message || 'Unexpected error');
     } finally {
