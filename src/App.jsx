@@ -4188,7 +4188,7 @@ const amt = Math.max(0, baseFee + extra - disc);
           }}
         >
           <FeeConfirmBox
-            student={pendingFeeStudent}
+            student={pendingFeeStudent} 
             onClose={() => {
               setFeeConfirmOpen(false);
               setPendingFeeAction(null);
