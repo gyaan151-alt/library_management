@@ -2374,13 +2374,6 @@ const renderDashboardCharts = () => {
                   onClick={() => setView('bk')}
                 />
             
-    
-      <MenuItem
-        title="Settings"
-        desc="Registration, Locker, Late Fee, Templates & More"
-        color="#059669"
-        onClick={() => setView('settings')}
-      />
     </>
   )}
   
