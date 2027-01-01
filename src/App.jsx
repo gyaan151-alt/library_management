@@ -418,7 +418,33 @@ const openCollectFeesWithConfirm = (student, oldCollectHandler) => {
         setSaOfflineMode(true);
       });
   }, [me, view]);
-
+useEffect(() => {
+    const targetLibId = me?.libId || lib?.id;
+    if (!targetLibId || !SB_URL) return;
+    fetch(
+      `${SB_URL}/rest/v1/library_automation_settings?lib_id=eq.${encodeURIComponent(targetLibId)}&select=*`,
+      { headers: sbHeaders() }
+    )
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows) => {
+        const row = rows?.[0];
+        if (!row) return;
+        setWaCfg((prev) => ({
+          ...prev,
+          auto_email_enabled: row.auto_email_enabled ?? prev.auto_email_enabled,
+          email_days_before: row.email_days_before ?? prev.email_days_before,
+          email_days_after: row.email_days_after ?? prev.email_days_after,
+          auto_admission_email: row.auto_admission_email ?? prev.auto_admission_email,
+          auto_wa_enabled: row.auto_wa_enabled ?? prev.auto_wa_enabled,
+          wa_days_before: row.wa_days_before ?? prev.wa_days_before,
+          wa_days_after: row.wa_days_after ?? prev.wa_days_after,
+          auto_admission_wa_receipt: row.auto_admission_wa_receipt ?? prev.auto_admission_wa_receipt,
+          wa_phone_number_id: row.wa_phone_number_id ?? '',
+          wa_access_token: row.wa_access_token ?? '',
+        }));
+      })
+      .catch(() => {});
+  }, [me?.libId, lib?.id, view]);
   const sendGoogleBackupEmail = async (targetEmail, isMaster = false) => {
     const email = (targetEmail || saBackupEmail || '').trim();
     if (!email || !email.includes('@')) {
@@ -1519,9 +1545,18 @@ const resolvedFee = Number(bookForm.fee || shiftObj.fee || shiftObj.price || shi
       if (pd.getMonth() === now.getMonth() && pd.getFullYear() === now.getFullYear()) colSum += p.amt;
     });
   });
+  const emBefore = Number(waCfg?.email_days_before ?? cfg?.emailAuto?.daysBefore ?? 2);
+  const emAfter = Number(waCfg?.email_days_after ?? cfg?.emailAuto?.daysAfter ?? 2);
+  const waBefore = Number(waCfg?.wa_days_before ?? cfg?.waAuto?.daysBefore ?? 2);
+  const waAfter = Number(waCfg?.wa_days_after ?? cfg?.waAuto?.daysAfter ?? 2);
 
-  const autoWaWindowList = students.filter((s) => s && s.st !== 'temp' && s.st !== 'inactive' && s.p && daysLeft(s.exp) >= -2 && daysLeft(s.exp) <= 2).sort((a, b) => a.exp - b.exp);
-  const autoEmailWindowList = students.filter((s) => s && s.st !== 'temp' && s.st !== 'inactive' && s.em && daysLeft(s.exp) >= -2 && daysLeft(s.exp) <= 2).sort((a, b) => a.exp - b.exp);
+  const autoWaWindowList = students
+    .filter((s) => s && s.st !== 'temp' && s.st !== 'inactive' && s.p && daysLeft(s.exp) >= -waAfter && daysLeft(s.exp) <= waBefore)
+    .sort((a, b) => a.exp - b.exp);
+
+  const autoEmailWindowList = students
+    .filter((s) => s && s.st !== 'temp' && s.st !== 'inactive' && s.em && daysLeft(s.exp) >= -emAfter && daysLeft(s.exp) <= emBefore)
+    .sort((a, b) => a.exp - b.exp);
 
   const sendAutoRemWa = (s) => {
     const d = daysLeft(s.exp);
@@ -2061,7 +2096,7 @@ const renderDashboardCharts = () => {
           <div>
            <b style={{ fontSize: 14, margin: 0, color: '#5b21b6', lineHeight: 1.2 }}>Auto Email Renewal Reminder (Resend)</b>
            <span style={{ display: 'block', marginTop: 1, fontSize: 12, lineHeight: 1.25 }}>
-              Window: <b>-2 to +2d</b> · Due: <b>{autoEmailWindowList.length}</b>
+             Window: <b>-{emAfter} to +{emBefore}d</b> · Due: <b>{autoEmailWindowList.length}</b>
             </span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -2117,7 +2152,7 @@ const renderDashboardCharts = () => {
           onClick={() => setShowWaList((p) => !p)}
         >
           <div>
-            <b style={{ fontSize: 16, margin: 0, color: '#15803d' }}>Auto WhatsApp Renewal Reminder (-2 to +2d)</b>
+           <b style={{ fontSize: 16, margin: 0, color: '#15803d' }}>Auto WhatsApp Renewal Reminder (-{waAfter} to +{waBefore}d)</b>
             <span style={{ display: 'block', marginTop: 2 }}>WA Due: <b>{autoWaWindowList.length}</b></span>
           </div>
           <button
@@ -3950,14 +3985,34 @@ const amt = Math.max(0, baseFee + extra - disc);
 
       {/* SETTINGS SCREEN */}
       {me && view === 'settings' && (
-        <SettingsSection
-          lib={lib || me} 
-          cfg={cfg}
-          putCfg={putCfg}
-          onBack={() => setView('acc')}
-          sbUrl={SB_URL}
-          sbKey={SB_KEY}
-        />
+       <SettingsSection
+            lib={lib || me}
+            cfg={cfg}
+            putCfg={putCfg}
+            waCfg={waCfg}
+            onSavedWaCfg={(nextPayload) => {
+              setWaCfg((prev) => ({ ...prev, ...nextPayload }));
+              putCfg({
+                ...cfg,
+                emailAuto: {
+                  ...(cfg?.emailAuto || {}),
+                  autoRenewalRem: Boolean(nextPayload.auto_email_enabled),
+                  autoOnConfirm: Boolean(nextPayload.auto_admission_email),
+                  daysBefore: Number(nextPayload.email_days_before ?? 2),
+                  daysAfter: Number(nextPayload.email_days_after ?? 2),
+                },
+                waAuto: {
+                  ...(cfg?.waAuto || {}),
+                  enabled: Boolean(nextPayload.auto_wa_enabled),
+                  daysBefore: Number(nextPayload.wa_days_before ?? 2),
+                  daysAfter: Number(nextPayload.wa_days_after ?? 2),
+                },
+              });
+            }}
+            onBack={() => setView('acc')}
+            sbUrl={SB_URL}
+            sbKey={SB_KEY}
+          />
       )}
 
       {/* 10. PROFILE SETUP */}
