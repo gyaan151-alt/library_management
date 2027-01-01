@@ -717,29 +717,38 @@ const markAdmissionPayment = (stu, mode, feeBreakdown) => {
       setAddForm((prev) => ({ ...prev, seat: first }));
     }
   }, [view, addForm.s, cfg.seats, students]);
+const handleLogin = async () => {
+    const m = clean10(authForm.lmb);
+    const pw = (authForm.lpw || '').trim();
 
-  const handleLogin = async () => {
-  const m = clean10(authForm.lmb);
-  const pw = (authForm.lpw || '').trim();
+    if (!m || !pw) {
+      setAuthErr('Wrong mobile number or password.');
+      return;
+    }
 
-  if (!m || !pw) {
-    setAuthErr('Wrong mobile number or password.');
-    return;
-  }
+    try {
+      const res = await fetch(`${SB_URL}/rest/v1/rpc/verify_library_login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: SB_ANON_KEY,
+          Authorization: `Bearer ${SB_ANON_KEY}`,
+        },
+        body: JSON.stringify({ p_mobile: m, p_password: pw }),
+      });
 
-  const { data, error } = await supabase.rpc('verify_library_login', {
-    p_mobile: m,
-    p_password: pw,
-  });
+      const data = await res.json();
+      if (!res.ok || !Array.isArray(data) || data.length === 0) {
+        setAuthErr('Wrong mobile number or password.');
+        return;
+      }
 
-  if (error || !data || data.length === 0) {
-    setAuthErr('Wrong mobile number or password.');
-    return;
-  }
-
-  setAuthErr('');
-  startSession(data[0]);
-};
+      setAuthErr('');
+      startSession(data[0]);
+    } catch (e) {
+      setAuthErr('Wrong mobile number or password.');
+    }
+  };
 
   const handleSignup = () => {
     const m = clean10(authForm.sm);
