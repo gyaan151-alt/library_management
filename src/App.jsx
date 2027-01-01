@@ -750,7 +750,7 @@ const handleLogin = async () => {
     }
   };
 
-  const handleSignup = () => {
+ const handleSignup = async () => {
     const m = clean10(authForm.sm);
     if (!authForm.sn.trim() || !authForm.sa.trim() || m.length !== 10 || authForm.sp.length < 6) {
       setAuthErr('Enter library name, address, a 10 digit mobile number and a password of at least 6 characters.');
@@ -760,33 +760,74 @@ const handleLogin = async () => {
       setAuthErr('This mobile number is already registered. Sign in instead.');
       return;
     }
+
     const lid = 'L' + Date.now().toString(36);
+    const libName = authForm.sn.trim();
+    const ownerName = (authForm.so || 'Owner').trim() || 'Owner';
+    const addr = authForm.sa.trim();
+
+    let createdLib = null;
+    try {
+      const res = await fetch(`${SB_URL}/rest/v1/rpc/create_library_account`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: SB_ANON_KEY,
+          Authorization: `Bearer ${SB_ANON_KEY}`,
+        },
+        body: JSON.stringify({
+          p_lib_id: lid,
+          p_lib_name: libName,
+          p_owner_name: ownerName,
+          p_owner_mobile: m,
+          p_address: addr,
+          p_password: authForm.sp,
+        }),
+      });
+
+      const data = await res.json();
+      if (res.status === 409 || (data && data.code === '23505')) {
+        setAuthErr('This mobile number is already registered. Sign in instead.');
+        return;
+      }
+      if (res.ok && Array.isArray(data) && data.length > 0) {
+        createdLib = data[0];
+      }
+    } catch (e) {
+      // नेटवर्क एरर आए तो नीचे लोकल फ़ॉलबैक चलेगा
+    }
+
     const u = {
       id: 'U' + Date.now(),
       libId: lid,
       role: 'owner',
-      name: authForm.so.trim() || 'Owner',
+      name: ownerName,
       mobile: m,
       pw: authForm.sp,
     };
     const nextAcc = {
-      libs: [...acc.libs, { id: lid, name: authForm.sn.trim() }],
+      libs: [...acc.libs, { id: lid, name: libName }],
       users: [...acc.users, u],
     };
     saveAcc(nextAcc);
+
     const newLib = {
-      name: authForm.sn.trim(),
-      owner: authForm.so.trim(),
+      name: libName,
+      owner: ownerName,
       upi: '',
       mob: m,
-      addr: authForm.sa.trim(),
+      addr,
       pol: 'NO REFUND: Fees once paid are non-refundable.',
-      pre: mkPre(authForm.sn.trim()),
+      pre: mkPre(libName),
       seq: 0,
       logo: '',
       qr: '',
     };
     localStorage.setItem(`lm_${lid}_library`, JSON.stringify(newLib));
+
+    setAuthErr('');
+    startSession(createdLib || { ...newLib, lib_id: lid, lib_name: libName, owner_mobile: m });
+  };
     setAuthErr('');
     startSession(u);
   };
