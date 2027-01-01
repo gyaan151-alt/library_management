@@ -828,9 +828,7 @@ const handleLogin = async () => {
     setAuthErr('');
     startSession(createdLib || { ...newLib, lib_id: lid, lib_name: libName, owner_mobile: m });
   };
-    setAuthErr('');
-    startSession(u);
-  };
+    
 
   const sendConfirmReceiptEmail = async (s, autoMode = false) => {
     if (!s || !s.em) return;
