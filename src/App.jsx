@@ -1007,7 +1007,7 @@ const openCollectFeesWithConfirm = (student, oldCollectHandler) => {
         const pe = new Date(lp.d).setMonth(new Date(lp.d).getMonth() + 1);
         const w1 = t('Fee for ', P, y, 30, 0);
         t(dmy(ps) + ' - ' + dmy(pe), P + w1, y, 30, 1);
-       t(rup(Number(lp?.baseFee ?? lp?.fee ?? s.fee ?? lp?.amt ?? 0)), R, y, 30, 0, 'right');
+      t(rup(Number(lp?.baseFee ?? lp?.fee ?? s.fee ?? 0)), R, y, 30, 0, 'right');
         y += 52;
         t('Previous due', P, y, 30, 0); t(rup(0), R, y, 30, 0, 'right');
 
@@ -1025,8 +1025,13 @@ if (discAmt > 0) {
   t('-' + rup(discAmt), R, y, 30, 0, 'right');
 }
 y += 16; x.fillStyle = '#bbb'; x.fillRect(P, y, W - 2 * P, 2);
-const baseAmt = Number(lp?.baseFee ?? lp?.fee ?? lp?.amt ?? 0);
-const finalTotal = Math.max(0, baseAmt + extraAmt - discAmt);        
+const rawExtra = Number(lp?.extra ?? lp?.extraAmount ?? s.extraFee ?? s.extra ?? 0);
+const rawDisc = Number(lp?.discount ?? s.discount ?? 0);
+const baseAmt = Number(lp?.baseFee ?? lp?.fee ?? s.fee ?? 0);
+const finalTotal =
+  rawExtra > 0 || rawDisc > 0
+    ? Math.max(0, baseAmt + rawExtra - rawDisc)
+    : Number(s.finalPay ?? lp?.amt ?? baseAmt);    
 y += 48; t('Total fee', P, y, 30, 0); t(rup(finalTotal), R, y, 30, 0, 'right');
        y += 52; t('Fee received', P, y, 30, 0); t(rup(finalTotal), R, y, 30, 0, 'right');
         y += 96; u('RECEIPT FOR PAYMENT', W / 2, y, 40, 0, 'center');
