@@ -3986,7 +3986,7 @@ const amt = Math.max(0, baseFee + extra - disc);
       {/* SETTINGS SCREEN */}
       {me && view === 'settings' && (
        <SettingsSection
-            lib={lib || me}
+            lib={{ ...(me || {}), ...(lib || {}), id: lib?.id || me?.libId || me?.id }}
             cfg={cfg}
             putCfg={putCfg}
             waCfg={waCfg}
