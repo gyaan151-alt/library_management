@@ -758,10 +758,6 @@ const handleLogin = async () => {
       setAuthErr('Enter library name, address, a 10 digit mobile number and a password of at least 6 characters.');
       return;
     }
-    if (acc.users.some((u) => u.mobile === m)) {
-      setAuthErr('This mobile number is already registered. Sign in instead.');
-      return;
-    }
 
     const lid = 'L' + Date.now().toString(36);
     const libName = authForm.sn.trim();
