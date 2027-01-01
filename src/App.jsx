@@ -624,7 +624,12 @@ const markAdmissionPayment = (stu, mode, feeBreakdown) => {
     }
   };
 
-  const startSession = (u) => {
+  const startSession = (rawU) => {
+    const u = {
+      ...rawU,
+      libId: rawU?.libId || rawU?.lib_id,
+      role: rawU?.role || 'owner',
+    };
     setMe(u);
     localStorage.setItem('lm_session', u.id);
     let loadedS = [];
