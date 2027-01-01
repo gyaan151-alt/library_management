@@ -3988,7 +3988,7 @@ const amt = Math.max(0, baseFee + extra - disc);
        <SettingsSection
             lib={{ ...(me || {}), ...(lib || {}), id: lib?.id || me?.libId || me?.id }}
             cfg={cfg}
-            putCfg={putCfg}
+            putCfg={putCfg} 
             waCfg={waCfg}
             onSavedWaCfg={(nextPayload) => {
               setWaCfg((prev) => ({ ...prev, ...nextPayload }));
