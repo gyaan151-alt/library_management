@@ -718,16 +718,28 @@ const markAdmissionPayment = (stu, mode, feeBreakdown) => {
     }
   }, [view, addForm.s, cfg.seats, students]);
 
-  const handleLogin = () => {
-    const m = clean10(authForm.lmb);
-    const u = acc.users.find((x) => x.mobile === m && x.pw === authForm.lpw);
-    if (!u) {
-      setAuthErr('Wrong mobile number or password.');
-      return;
-    }
-    setAuthErr('');
-    startSession(u);
-  };
+  const handleLogin = async () => {
+  const m = clean10(authForm.lmb);
+  const pw = (authForm.lpw || '').trim();
+
+  if (!m || !pw) {
+    setAuthErr('Wrong mobile number or password.');
+    return;
+  }
+
+  const { data, error } = await supabase.rpc('verify_library_login', {
+    p_mobile: m,
+    p_password: pw,
+  });
+
+  if (error || !data || data.length === 0) {
+    setAuthErr('Wrong mobile number or password.');
+    return;
+  }
+
+  setAuthErr('');
+  startSession(data[0]);
+};
 
   const handleSignup = () => {
     const m = clean10(authForm.sm);
