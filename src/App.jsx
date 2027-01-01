@@ -746,7 +746,7 @@ const handleLogin = async () => {
       setAuthErr('');
       startSession(data[0]);
     } catch (e) {
-      setAuthErr('Wrong mobile number or password.');
+      setAuthErr('Wrong mobile number or password.'); 
     }
   };
 
