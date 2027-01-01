@@ -525,24 +525,45 @@ const openCollectFeesWithConfirm = (student, oldCollectHandler) => {
     }).catch(() => {});
   };
 
-  const markAdmissionPayment = (stu, mode) => {
-    if (!stu) return;
-    const collector = role === 'mgr' ? (me?.name || 'Manager') : 'Owner';
-    const next = students.map((x) =>
-      x.id === stu.id
-        ? {
-            ...x,
-            st: 'temp',
-            payMode: mode,
-            payCollectedBy: collector,
-            payCollectedAt: Date.now(),
-            rcv: { mode, by: collector, at: Date.now() },
-          }
-        : x
-    );
-    putStudents(next);
-    setStatusMsg(`${mode} payment received ✓ — Main Admin verification ke liye save ho gaya hai.`);
-  };
+const markAdmissionPayment = (stu, mode, feeBreakdown) => {
+  if (!stu) return;
+  const collector = role === 'mgr' ? (me?.name || 'Manager') : 'Owner';
+  const baseFee = Number(feeBreakdown?.baseFee ?? stu.fee ?? 0);
+  const extraAmt =
+    Number(feeBreakdown?.regFee || 0) +
+    Number(feeBreakdown?.lockerFee || 0) +
+    Number(feeBreakdown?.resFee || 0) +
+    Number(feeBreakdown?.extFee || 0);
+  const discAmt = Number(feeBreakdown?.disc || 0);
+  const finalAmt = Math.max(0, Number(feeBreakdown?.finalPay ?? (baseFee + extraAmt - discAmt)));
+
+  const extraParts = [];
+  if (Number(feeBreakdown?.regFee) > 0) extraParts.push('Admission Fee');
+  if (Number(feeBreakdown?.lockerFee) > 0) extraParts.push('Locker Fee');
+  if (Number(feeBreakdown?.resFee) > 0) extraParts.push('Seat Reservation');
+  if (Number(feeBreakdown?.extFee) > 0) extraParts.push('Extra Charge');
+
+  const next = students.map((x) =>
+    x.id === stu.id
+      ? {
+          ...x,
+          st: 'temp',
+          payMode: mode,
+          payCollectedBy: collector,
+          payCollectedAt: Date.now(),
+          rcv: { mode, by: collector, at: Date.now() },
+          baseFee,
+          extraFee: extraAmt,
+          extra: extraAmt,
+          extraReason: extraParts.length ? extraParts.join(' + ') : 'None',
+          discount: discAmt,
+          finalPay: finalAmt,
+        }
+      : x
+  );
+  putStudents(next);
+  setStatusMsg(`${mode} payment received (${inr(finalAmt)}) ✓ — Main Admin verification ke liye save ho gaya hai.`);
+}; 
 
   const toggleStudentActive = (stu) => {
     if (!stu) return;
