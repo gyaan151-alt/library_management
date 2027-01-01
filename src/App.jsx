@@ -681,13 +681,15 @@ const markAdmissionPayment = (stu, mode, feeBreakdown) => {
       if (u) startSession(u);
     }
   }, []);
-
-  const logout = () => {
+const logout = () => {
     localStorage.removeItem('lm_session');
     setMe(null);
     setLib(null);
     setStudents([]);
     setCfg(blankCfg());
+    setIsSignup(false);
+    setIsForgot(false);
+    setAuthErr('');
     setView('auth');
   };
 
